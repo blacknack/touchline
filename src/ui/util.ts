@@ -4,10 +4,9 @@ import { nationFlag } from '../engine/data/nations';
 export { fmtMoney } from '../engine/finance';
 export { formatDay };
 
-export const age = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day, state.seasonYear);
+export const age = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day);
 export const flag = nationFlag;
 export const surname = (name: string) => { const parts = name.split(' '); return parts.length > 1 ? parts.slice(1).join(' ') : name; };
-export const shortName = (name: string) => { const parts = name.split(' '); if (parts.length <= 1) return name; return `${parts[0][0]}. ${parts.slice(1).join(' ')}`; };
 
 export function ovrColor(v: number): string {
   if (v >= 88) return '#f5c518';
@@ -56,8 +55,6 @@ export function clubAccent(club: Club): string {
   if (c === '#ffffff' || c === '#fff') return club.colors[1];
   return club.colors[0];
 }
-export const pct = (v: number) => `${Math.round(v)}%`;
-export const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
 export function statAvg(p: Player, comp = 'ALL'): string { const s = p.stats[comp]; return s && s.apps ? (s.ratingSum / s.apps).toFixed(2) : '-'; }
 export function contractLabel(p: Player): string { return `Jun ${p.contractEnd}`; }
 export function ordinal(n: number): string { const s = ['th', 'st', 'nd', 'rd']; const v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }

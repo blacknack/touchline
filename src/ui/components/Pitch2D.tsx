@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
+import { useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
 import { MatchEvent, Player } from '../../engine/types';
 import { MatchSim, Side } from '../../engine/match/engine';
 import { contrastText } from '../util';

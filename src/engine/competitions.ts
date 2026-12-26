@@ -1,6 +1,6 @@
 import { Club, Competition, CupStage, Fixture, GameState, Standing } from './types';
 import { RNG, hashString } from './rng';
-import { SeasonCalendar, leagueWeekendSlots } from './calendar';
+import { SeasonCalendar, leagueDays } from './calendar';
 import { dayOfWeek } from './attributes';
 import { swissTemplate } from './swiss';
 
@@ -11,55 +11,40 @@ export function sortStandings(rows: Standing[], clubs: Record<number, Club>): St
   return rows.slice().sort((a, b) => (b.pts - b.deduction) - (a.pts - a.deduction) || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf || clubs[a.clubId].name.localeCompare(clubs[b.clubId].name));
 }
 
+const fixtureLists = new WeakMap<GameState['fixtures'], Fixture[]>();
+/** All of the season's fixtures in creation order. Only `newFixture` may add to `state.fixtures`. */
+export function allFixtures(state: GameState): Fixture[] {
+  let list = fixtureLists.get(state.fixtures);
+  if (!list) fixtureLists.set(state.fixtures, list = Object.values(state.fixtures));
+  return list;
+}
+
 export function newFixture(state: GameState, partial: Omit<Fixture, 'id' | 'played' | 'result'>): Fixture {
   const f: Fixture = { id: state.nextId.fixture++, played: false, result: null, ...partial };
+  allFixtures(state).push(f);
   state.fixtures[f.id] = f;
   state.competitions[f.compId].seasonFixtures.push(f.id);
   return f;
 }
 
-/** Days on which a club already has a fixture (unplayed or played) */
-export function clubDays(state: GameState, clubId: number): Set<number> {
-  const s = new Set<number>();
-  for (const f of Object.values(state.fixtures)) if (f.homeId === clubId || f.awayId === clubId) s.add(f.day);
-  return s;
-}
-function clubBusyIndex(state: GameState): Map<number, Set<number>> {
-  const m = new Map<number, Set<number>>();
-  for (const f of Object.values(state.fixtures)) {
-    if (!m.has(f.homeId)) m.set(f.homeId, new Set()); if (!m.has(f.awayId)) m.set(f.awayId, new Set());
-    m.get(f.homeId)!.add(f.day); m.get(f.awayId)!.add(f.day);
-  }
-  return m;
-}
-const nearBusy = (days: Set<number> | undefined, d: number, gap: number) => { if (!days) return false; for (let x = d - gap; x <= d + gap; x++) if (days.has(x)) return true; return false; };
-
 /** Move league fixtures that clash with `day` for either club to the next free midweek. */
 export function resolveClashes(state: GameState, cal: SeasonCalendar, clubIds: number[], day: number) {
-  const idx = clubBusyIndex(state);
-  for (const f of Object.values(state.fixtures)) {
-    if (f.played) continue;
-    const comp = state.competitions[f.compId];
-    if (comp.type !== 'league') continue;
-    if (Math.abs(f.day - day) > 1) continue;
-    if (!clubIds.includes(f.homeId) && !clubIds.includes(f.awayId)) continue;
-    // postpone
-    const hd = idx.get(f.homeId), ad = idx.get(f.awayId);
-    hd?.delete(f.day); ad?.delete(f.day);
-    let d = day + 3;
-    const nation = comp.nation ?? 'ENG';
-    const wb = cal.winterBreak[nation];
-    for (let tries = 0; tries < 400; tries++, d++) {
-      const dow = dayOfWeek(d);
-      if (dow !== 2 && dow !== 3 && dow !== 4) continue;
-      if (cal.busyDays.has(d)) continue;
-      if (wb && d >= wb[0] && d <= wb[1]) continue;
-      if (d > cal.leagueEnd[f.compId] + 10) break;
-      if (nearBusy(hd, d, 2) || nearBusy(ad, d, 2)) continue;
-      break;
+  for (const leagueId of new Set(clubIds.map((id) => state.clubs[id].leagueId))) {
+    const comp = state.competitions[leagueId ?? ''];
+    if (!comp) continue;
+    const wb = cal.winterBreak[comp.nation!];
+    for (const fid of comp.seasonFixtures) {
+      const f = state.fixtures[fid];
+      if (f.played || Math.abs(f.day - day) > 1 || !(clubIds.includes(f.homeId) || clubIds.includes(f.awayId))) continue;
+      // postpone to the first Tue-Thu that leaves both clubs two clear days either side
+      const busy = allFixtures(state).filter((x) => x !== f && (x.homeId === f.homeId || x.awayId === f.homeId || x.homeId === f.awayId || x.awayId === f.awayId)).map((x) => x.day);
+      let d = day + 3;
+      for (; d <= cal.leagueEnd[comp.id] + 10; d++) {
+        const dow = dayOfWeek(d);
+        if (dow >= 2 && dow <= 4 && !cal.busyDays.has(d) && !(d >= wb[0] && d <= wb[1]) && !busy.some((x) => Math.abs(x - d) <= 2)) break;
+      }
+      f.day = d;
     }
-    f.day = d;
-    hd?.add(d); ad?.add(d);
   }
 }
 
@@ -85,21 +70,12 @@ export function roundRobin(ids: number[], rng: RNG): [number, number][][] {
 
 export function createLeague(state: GameState, cal: SeasonCalendar, id: string, name: string, short: string, nation: string, teamIds: number[], rng: RNG, prize: number, color: string, reputation: number): Competition {
   const comp: Competition = {
-    id, name, short, type: 'league', nation, level: 1, teams: teamIds.slice(), standings: teamIds.map(emptyStanding), rounds: (teamIds.length - 1) * 2,
+    id, name, short, type: 'league', nation, teams: teamIds.slice(), standings: teamIds.map(emptyStanding), rounds: (teamIds.length - 1) * 2,
     relegation: 3, finished: false, seasonFixtures: [], prizeMoney: prize, reputation, color, winnerId: null, runnerUpId: null,
   };
   state.competitions[id] = comp;
   const rounds = roundRobin(teamIds, rng);
-  const weekends = leagueWeekendSlots(cal, id, nation);
-  const midweeks = cal.leagueMidweeks[id] ?? [];
-  let slots = weekends.slice();
-  if (slots.length < rounds.length) {
-    const need = rounds.length - slots.length;
-    slots = [...slots, ...midweeks.slice(0, need)].sort((a, b) => a - b);
-  }
-  // still short? add extra Tuesdays after the nominal end
-  let extra = cal.leagueEnd[id] + 3;
-  while (slots.length < rounds.length) { slots.push(extra); extra += 4; }
+  const slots = leagueDays(cal, id, nation, rounds.length);
   rounds.forEach((rd, i) => {
     const day = slots[i];
     for (const [h, a] of rd) newFixture(state, { compId: id, stage: i, stageName: `Matchday ${i + 1}`, homeId: h, awayId: a, day, leg: 0, tieId: null, neutral: false, knockout: false });
@@ -123,8 +99,8 @@ export function applyLeagueResult(comp: Competition, f: Fixture) {
 export interface CupStageDef { name: string; twoLegged: boolean; neutral: boolean; extraTime: boolean; lowerHosts?: boolean; }
 
 export function createCup(state: GameState, id: string, name: string, short: string, nation: string | null, type: 'cup' | 'supercup' | 'euro', stageDefs: CupStageDef[], days: number[], days2: (number | null)[], entrants: number[][], prize: number, color: string, reputation: number, teams: number[]): Competition {
-  const stages: CupStage[] = stageDefs.map((s, i) => ({ name: s.name, twoLegged: s.twoLegged, neutral: s.neutral, entrants: entrants[i] ?? [], extraTime: s.extraTime, replays: false, day: days[i], day2: days2[i] ?? undefined, drawn: false, fixtureIds: [] }));
-  const comp: Competition = { id, name, short, type, nation, level: 1, teams, stages, currentStage: 0, finished: false, seasonFixtures: [], prizeMoney: prize, reputation, color, winnerId: null, runnerUpId: null };
+  const stages: CupStage[] = stageDefs.map((s, i) => ({ name: s.name, twoLegged: s.twoLegged, neutral: s.neutral, entrants: entrants[i] ?? [], extraTime: s.extraTime, day: days[i], day2: days2[i] ?? undefined, drawn: false, fixtureIds: [] }));
+  const comp: Competition = { id, name, short, type, nation, teams, stages, currentStage: 0, finished: false, seasonFixtures: [], prizeMoney: prize, reputation, color, winnerId: null, runnerUpId: null };
   comp.lowerHosts = stageDefs.map((s) => !!s.lowerHosts);
   state.competitions[id] = comp;
   return comp;
@@ -218,7 +194,7 @@ export function advanceCup(state: GameState, cal: SeasonCalendar, comp: Competit
 }
 
 // ─────────────────────────── European league phase ───────────────────────────
-export function createEuroLeaguePhase(state: GameState, cal: SeasonCalendar, id: string, name: string, short: string, teams: number[], pots: Record<number, number>, mdDays: number[], koDays: { po: [number, number]; r16: [number, number]; qf: [number, number]; sf: [number, number]; final: number }, rng: RNG, prize: number, color: string, reputation: number, nPots: number, potSize: number, perPot: number) {
+export function createEuroLeaguePhase(state: GameState, id: string, name: string, short: string, teams: number[], pots: Record<number, number>, days: SeasonCalendar['ucl'], rng: RNG, prize: number, color: string, reputation: number, nPots: number, potSize: number, perPot: number) {
   const stageDefs: CupStageDef[] = [
     { name: 'Knockout play-off', twoLegged: true, neutral: false, extraTime: true },
     { name: 'Round of 16', twoLegged: true, neutral: false, extraTime: true },
@@ -226,10 +202,10 @@ export function createEuroLeaguePhase(state: GameState, cal: SeasonCalendar, id:
     { name: 'Semi-final', twoLegged: true, neutral: false, extraTime: true },
     { name: 'Final', twoLegged: false, neutral: true, extraTime: true },
   ];
-  const comp = createCup(state, id, name, short, null, 'euro', stageDefs, [koDays.po[0], koDays.r16[0], koDays.qf[0], koDays.sf[0], koDays.final], [koDays.po[1], koDays.r16[1], koDays.qf[1], koDays.sf[1], null], [[], [], [], [], []], prize, color, reputation, teams);
+  const comp = createCup(state, id, name, short, null, 'euro', stageDefs, [days.po[0], days.r16[0], days.qf[0], days.sf[0], days.final], [days.po[1], days.r16[1], days.qf[1], days.sf[1], null], [[], [], [], [], []], prize, color, reputation, teams);
   comp.standings = teams.map(emptyStanding);
   comp.pots = pots;
-  comp.rounds = mdDays.length;
+  comp.rounds = days.md.length;
   comp.bracket = {};
   // assign teams to template slots within pots
   const tpl = swissTemplate(nPots, potSize, perPot);
@@ -254,7 +230,7 @@ export function createEuroLeaguePhase(state: GameState, cal: SeasonCalendar, id:
   for (const g of tpl.games) {
     const h = slotTeam[g.home], a = slotTeam[g.away];
     if (h === undefined || a === undefined) continue;
-    const day = mdDays[g.md];
+    const day = days.md[g.md];
     // split Tue/Wed for UCL (Wed given; some on Tue)
     const d = id === 'UCL' && rng.chance(0.5) ? day - 1 : day;
     newFixture(state, { compId: id, stage: g.md, stageName: `Matchday ${g.md + 1}`, homeId: h, awayId: a, day: d, leg: 0, tieId: null, neutral: false, knockout: false });
@@ -274,7 +250,6 @@ export function drawEuroKnockoutPlayoff(state: GameState, cal: SeasonCalendar, c
   // pairs: (15/16 v 17/18), (13/14 v 19/20), (11/12 v 21/22), (9/10 v 23/24) — index within 'po' list (0=9th)
   const groups: [number[], number[]][] = [[[6, 7], [8, 9]], [[4, 5], [10, 11]], [[2, 3], [12, 13]], [[0, 1], [14, 15]]];
   const pairs: [number, number][] = [];
-  const bracketR16: number[][] = [];
   for (const [seedIdx, unseedIdx] of groups) {
     const seeds = seedIdx.map((i) => po[i]).filter(Boolean);
     const unseeds = rng.shuffle(unseedIdx.map((i) => po[i]).filter(Boolean));
@@ -282,12 +257,10 @@ export function drawEuroKnockoutPlayoff(state: GameState, cal: SeasonCalendar, c
       const seeded = seeds[k], uns = unseeds[k];
       if (!seeded || !uns) continue;
       pairs.push([uns, seeded]); // unseeded hosts first leg
-      bracketR16.push([seeded, uns]);
     }
   }
   comp.bracket = comp.bracket ?? {};
   comp.bracket.top8 = top8;
-  comp.bracket.poPairs = pairs.flat();
   drawCupStage(state, cal, comp, 0, rng, pairs);
 }
 
@@ -305,7 +278,6 @@ export function advanceEuro(state: GameState, cal: SeasonCalendar, comp: Competi
   if (idx === 0) {
     // R16: top8 seeds vs PO winners. Bracket: seeds (1,2) meet winners of ties from group 15/16-17/18 etc.
     const top8 = comp.bracket!.top8;
-    const poPairs = comp.bracket!.poPairs; // [uns, seeded] flat, in group order (4 groups × 2 ties)
     // winners are in fixture order = pairs order
     const groupWinners: number[][] = [[], [], [], []];
     for (let i = 0; i < winners.length; i++) groupWinners[Math.floor(i / 2)].push(winners[i]);
@@ -316,7 +288,6 @@ export function advanceEuro(state: GameState, cal: SeasonCalendar, comp: Competi
       const ws = rng.shuffle(groupWinners[g]);
       for (let k = 0; k < seeds.length; k++) if (ws[k] !== undefined) r16.push([ws[k], seeds[k]]); // seed plays 2nd leg at home
     }
-    void poPairs;
     // bracket order for later rounds: r16 index i pairs with i^1 in QF, etc.
     pairs = r16;
   } else {

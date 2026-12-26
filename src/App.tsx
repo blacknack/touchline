@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useStore } from './ui/store';
 import { Layout } from './ui/Layout';
 import { Start } from './ui/screens/Start';

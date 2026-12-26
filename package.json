@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
     "sim": "tsx scripts/calibrate.ts",
     "build:single": "vite build --config vite.single.config.ts",
     "tauri": "tauri"
@@ -24,7 +25,7 @@
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
-    "playwright": "^1.62.1",
+    "fast-check": "^5.0.1",
     "tsx": "^4.19.1",
     "typescript": "^5.5.4",
     "vite": "^5.4.3",

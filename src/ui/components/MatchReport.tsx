@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Fixture, MatchEvent, MatchResult } from '../../engine/types';
 import { useGame, useStore } from '../store';
 import { ClubBadge, Panel, PosTag, Rating, Tabs } from '../components/common';
@@ -6,9 +6,9 @@ import { formatDay, surname } from '../util';
 import { ovrAtPosition } from '../../engine/attributes';
 import { pickLineup, FORMATIONS } from '../../engine/tactics';
 
-const ICON: Partial<Record<MatchEvent['type'], string>> = { goal: '⚽', pen_goal: '⚽(P)', own_goal: '⚽(OG)', pen_miss: '❌P', pen_saved: '🧤P', yellow: '🟨', second_yellow: '🟨🟥', red: '🟥', sub: '🔁', injury: '🩹', penalty_awarded: '⚠️', var: '📺', var_overturn: '📺❌', post: '🪵', big_save: '🧤', save: '🧤', shootout_goal: '✅', shootout_miss: '❌', corner: '⛳', freekick: '🎯', et_start: '⏱', halftime: '⏸', fulltime: '🏁' };
+const ICON: Partial<Record<MatchEvent['type'], string>> = { goal: '⚽', pen_goal: '⚽(P)', pen_miss: '❌P', pen_saved: '🧤P', yellow: '🟨', second_yellow: '🟨🟥', red: '🟥', sub: '🔁', injury: '🩹', penalty_awarded: '⚠️', var: '📺', var_overturn: '📺❌', post: '🪵', big_save: '🧤', save: '🧤', shootout_goal: '✅', shootout_miss: '❌', corner: '⛳', freekick: '🎯', et_start: '⏱', halftime: '⏸', fulltime: '🏁' };
 
-export function evClass(e: MatchEvent) { return e.type === 'goal' || e.type === 'pen_goal' || e.type === 'own_goal' ? 'goal' : e.type === 'red' || e.type === 'second_yellow' ? 'red' : e.type === 'yellow' ? 'card' : ['sub', 'injury', 'penalty_awarded', 'pen_miss', 'pen_saved', 'var_overturn', 'shootout_goal', 'shootout_miss'].includes(e.type) ? 'key' : ''; }
+export function evClass(e: MatchEvent) { return e.type === 'goal' || e.type === 'pen_goal' ? 'goal' : e.type === 'red' || e.type === 'second_yellow' ? 'red' : e.type === 'yellow' ? 'card' : ['sub', 'injury', 'penalty_awarded', 'pen_miss', 'pen_saved', 'var_overturn', 'shootout_goal', 'shootout_miss'].includes(e.type) ? 'key' : ''; }
 export const minuteStr = (e: { minute: number; added: number }) => (e.added ? `${e.minute}+${e.added}'` : `${e.minute}'`);
 
 export function ScoreHeader({ f, r }: { f: Fixture; r: MatchResult | null }) {
@@ -38,7 +38,7 @@ export function MatchReport({ f }: { f: Fixture }) {
   const [tab, setTab] = useState<'events' | 'stats' | 'lineups'>('events');
   if (!r) return <Panel><ScoreHeader f={f} r={null} /><div className="empty">Not played yet.</div></Panel>;
   const h = state.clubs[f.homeId], a = state.clubs[f.awayId];
-  const keyEvents = r.events.filter((e) => ['goal', 'pen_goal', 'own_goal', 'pen_miss', 'pen_saved', 'yellow', 'second_yellow', 'red', 'sub', 'injury', 'var_overturn', 'shootout_goal', 'shootout_miss', 'et_start', 'halftime', 'fulltime'].includes(e.type));
+  const keyEvents = r.events.filter((e) => ['goal', 'pen_goal', 'pen_miss', 'pen_saved', 'yellow', 'second_yellow', 'red', 'sub', 'injury', 'var_overturn', 'shootout_goal', 'shootout_miss', 'et_start', 'halftime', 'fulltime'].includes(e.type));
   const statRow = (label: string, hv: number | string, av: number | string) => <tr><td className="num">{hv}</td><td className="c muted small">{label}</td><td className="num" style={{ textAlign: 'left' }}>{av}</td></tr>;
   const lineupCol = (side: 'H' | 'A') => {
     const ids = [...r.lineups[side], ...r.benches[side].filter((id) => (r.minutes[id] ?? 0) > 0)];

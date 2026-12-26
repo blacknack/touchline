@@ -1,4 +1,3 @@
-import React from 'react';
 import { useGame } from '../store';
 import { Panel, ClubName } from '../components/common';
 

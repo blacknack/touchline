@@ -1,13 +1,13 @@
-import { Club, Competition, GameState, NewsItem, Player, Pos } from './types';
-import { RNG, hashString, clamp } from './rng';
+import { Club, GameState, NewsItem, Pos } from './types';
+import { RNG, hashString } from './rng';
 import { buildCalendar, SeasonCalendar } from './calendar';
 import { createLeague, createCup, createEuroLeaguePhase, drawCupStage, CupStageDef, leagueOrder } from './competitions';
 import { LAST_SEASON_ORDER, LAST_SEASON_CUPS, LAST_SEASON_EURO, LAST_SEASON_OTHER } from './data/season2026';
 import { NATIONS } from './data/nations';
-import { seasonLabel } from './attributes';
 import { LEAGUE_IDS, LEAGUE_NATION, generatePlayer } from './world';
 import { bestFormation } from './tactics';
-import { generateAttributes, calcOverall, calcValue, calcWage } from './attributes';
+import { joinClub } from './squads';
+import { generateAttributes, calcOverall, calcValue, calcWage, seasonLabel } from './attributes';
 
 export const LEAGUE_META: Record<string, { name: string; short: string; color: string; rep: number; prize: number }> = {
   ENG1: { name: 'Premier League', short: 'PL', color: '#3D195B', rep: 96, prize: 180e6 },
@@ -78,7 +78,7 @@ export function computeEuroEntrants(state: GameState, rng: RNG): EuroEntrants {
   add(UCL, uclHolder); add(UCL, uelHolder); add(UEL, ueclHolder);
   for (const lid of LEAGUE_IDS) {
     const nation = LEAGUE_NATION[lid];
-    const order = lastOrder(state, lid).filter((id) => state.clubs[id].tier === 1 || true);
+    const order = lastOrder(state, lid);
     const uclSlots = (nation === 'FRA' ? 3 : 4) + (eps.has(nation) ? 1 : 0);
     let i = 0;
     let filled = 0;
@@ -104,7 +104,6 @@ export function computeEuroEntrants(state: GameState, rng: RNG): EuroEntrants {
     if (pos === 0) score += 14; else if (pos === 1) score += 7; else if (pos === 2) score += 3; else if (pos < 0) score -= 6;
     return { c, score, pos };
   }).sort((a, b) => b.score - a.score);
-  const champions = scored.filter((x) => x.pos === 0);
   // UCL: fill with best others (champions strongly preferred)
   let k = 0;
   while (UCL.length < 36 && k < scored.length) { const x = scored[k++]; if (x.pos !== 0 && x.score < 70) continue; add(UCL, x.c.id); }
@@ -114,7 +113,6 @@ export function computeEuroEntrants(state: GameState, rng: RNG): EuroEntrants {
   while (UEL.length < 36 && k < scored.length) add(UEL, scored[k++].c.id);
   k = 0;
   while (UECL.length < 36 && k < scored.length) add(UECL, scored[k++].c.id);
-  void champions;
   return { UCL: UCL.slice(0, 36), UEL: UEL.slice(0, 36), UECL: UECL.slice(0, 36) };
 }
 
@@ -137,7 +135,6 @@ export function startSeason(state: GameState) {
   state.fixtures = {};
   // reset season stats
   for (const p of Object.values(state.players)) { p.stats = {}; p.yellowsInComp = {}; p.suspension = {}; p.form = []; }
-  for (const c of Object.values(state.clubs)) { c.seasonPoints = 0; }
 
   // Leagues
   for (const lid of LEAGUE_IDS) {
@@ -152,9 +149,9 @@ export function startSeason(state: GameState) {
   // Europe
   const euro = computeEuroEntrants(state, rng);
   const uclHolder = lastCup('UCL').winner, uelHolder = lastCup('UEL').winner, ueclHolder = lastCup('UECL').winner;
-  createEuroLeaguePhase(state, cal, 'UCL', EURO_META.UCL.name, 'UCL', euro.UCL, makePots(state, euro.UCL, 4, uclHolder), cal.ucl.md, cal.ucl, rng, EURO_META.UCL.prize, EURO_META.UCL.color, EURO_META.UCL.rep, 4, 9, 2);
-  createEuroLeaguePhase(state, cal, 'UEL', EURO_META.UEL.name, 'UEL', euro.UEL, makePots(state, euro.UEL, 4, uelHolder), cal.uel.md, cal.uel, rng, EURO_META.UEL.prize, EURO_META.UEL.color, EURO_META.UEL.rep, 4, 9, 2);
-  createEuroLeaguePhase(state, cal, 'UECL', EURO_META.UECL.name, 'UECL', euro.UECL, makePots(state, euro.UECL, 6, ueclHolder), cal.uecl.md, cal.uecl, rng, EURO_META.UECL.prize, EURO_META.UECL.color, EURO_META.UECL.rep, 6, 6, 1);
+  createEuroLeaguePhase(state, 'UCL', EURO_META.UCL.name, 'UCL', euro.UCL, makePots(state, euro.UCL, 4, uclHolder), cal.ucl, rng, EURO_META.UCL.prize, EURO_META.UCL.color, EURO_META.UCL.rep, 4, 9, 2);
+  createEuroLeaguePhase(state, 'UEL', EURO_META.UEL.name, 'UEL', euro.UEL, makePots(state, euro.UEL, 4, uelHolder), cal.uel, rng, EURO_META.UEL.prize, EURO_META.UEL.color, EURO_META.UEL.rep, 4, 9, 2);
+  createEuroLeaguePhase(state, 'UECL', EURO_META.UECL.name, 'UECL', euro.UECL, makePots(state, euro.UECL, 6, ueclHolder), cal.uecl, rng, EURO_META.UECL.prize, EURO_META.UECL.color, EURO_META.UECL.rep, 6, 6, 1);
   const inEurope = new Set([...euro.UCL, ...euro.UEL, ...euro.UECL]);
 
   // UEFA Super Cup
@@ -212,9 +209,10 @@ export function startSeason(state: GameState) {
   // Spain
   {
     const liga = clubsIn('ESP', [1]), lower = rng.shuffle(clubsIn('ESP', [2, 3]));
-    const nonSC = liga.filter((id) => !supercopa.includes(id));
-    const r1 = [...nonSC, ...lower.slice(0, 56 - nonSC.length)];
-    const r32extra = lower.slice(56 - nonSC.length, 56 - nonSC.length + (32 - 14 - supercopa.length));
+    // Supercopa clubs join in the Round of 32, along with just enough lower-division sides for the first two rounds to leave 32 in all
+    const rest = [...liga, ...lower].filter((id) => !supercopa.includes(id));
+    const late = Math.max(0, Math.ceil((4 * (32 - supercopa.length) - rest.length) / 3)), early = 4 * (32 - supercopa.length - late);
+    const r1 = rest.slice(0, early), r32extra = rest.slice(early, early + late);
     mk('ESP_CDR', [single('First Round', true), single('Second Round', true), single('Round of 32', true), single('Round of 16', true), single('Quarter-final', true), twoLeg('Semi-final'), single('Final', false, true)], [r1, [], [...supercopa, ...r32extra], [], [], [], []], [...r1, ...supercopa, ...r32extra]);
   }
   // Germany
@@ -317,18 +315,6 @@ export function expectationRank(exp: string): number {
   return exp === 'title' ? 1 : exp === 'top4' ? 4 : exp === 'europe' ? 7 : exp === 'midtable' ? 12 : 17;
 }
 
-export function clubStrengthLabel(state: GameState, club: Club): string {
-  const order = state.lastSeasonTables[club.leagueId ?? ''] ?? [];
-  const pos = order.indexOf(club.id);
-  return pos >= 0 ? `${pos + 1}${['st', 'nd', 'rd'][pos] ?? 'th'} last season` : 'newly promoted';
-}
-
-export function clubPlayers(state: GameState, club: Club): Player[] { return club.players.map((id) => state.players[id]).filter(Boolean); }
-export function activeCompetitionsOf(state: GameState, clubId: number): Competition[] {
-  return Object.values(state.competitions).filter((c) => c.teams.includes(clubId));
-}
-export const clampNum = clamp;
-
 /** Promoted clubs strengthen for the top flight: existing generated players improve and a few new signings arrive. */
 export function boostPromotedSquad(state: GameState, club: Club, rng: RNG) {
   const target = 66 + club.reputation * 0.08; // ~70-72 mean for the XI
@@ -347,7 +333,7 @@ export function boostPromotedSquad(state: GameState, club: Club, rng: RNG) {
     const pos = rng.pick(['CB', 'CM', 'ST', 'GK', 'LW', 'RW', 'DM', 'RB', 'LB', 'AM'] as Pos[]);
     const p = generatePlayer(state, rng, club.id, club.nation, club.reputation, pos, Math.round(target + 3 + rng.normal(0, 2)), state.day, [22, 30]);
     p.contractEnd = state.seasonYear + 1 + rng.int(2, 4);
-    state.players[p.id] = p; club.players.push(p.id);
+    joinClub(state, p, club);
   }
   club.balance += 40e6; club.transferBudget += 25e6;
 }

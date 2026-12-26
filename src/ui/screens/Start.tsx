@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore, SaveMeta } from '../store';
 import { buildWorld } from '../../engine/world';
 import { ClubBadge, Stars } from '../components/common';

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useStore, useGame, nextFixtureFor } from '../store';
 import { Panel, ClubBadge, ClubName, PlayerLink, FormDots } from '../components/common';
 import { formatDay, fmtMoney, ordinal } from '../util';

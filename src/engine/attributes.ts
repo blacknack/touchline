@@ -1,4 +1,4 @@
-import { Attributes, AttrKey, Pos, Player } from './types';
+import { ALL_POS, Attributes, AttrKey, Pos, Player } from './types';
 import { RNG, clamp, hashString } from './rng';
 
 export const ATTR_KEYS: AttrKey[] = [
@@ -55,61 +55,84 @@ export const POS_WEIGHTS: Record<Pos, Weights> = {
   ST: { ...base, finishing: 1, composure: 0.9, positioning: 0.85, heading: 0.7, strength: 0.65, pace: 0.7, acceleration: 0.75, anticipation: 0.8, dribbling: 0.6, technique: 0.7, longShots: 0.5, jumping: 0.55, balance: 0.6, penalties: 0.4, tackling: 0.05, marking: 0.05, passing: 0.45, vision: 0.45 },
 };
 
-const GK_KEYS: AttrKey[] = ['reflexes', 'handling', 'kicking', 'aerialReach', 'oneOnOnes', 'command'];
+export const GK_KEYS: AttrKey[] = ['reflexes', 'handling', 'kicking', 'aerialReach', 'oneOnOnes', 'command'];
+
+/**
+ * Per position, the weight of each attribute (in ATTR_KEYS order) towards the overall: importance squared, to
+ * emphasise the most important ones, with the marginal ones dropped.
+ */
+const RATING = ALL_POS.map((pos) => {
+  const weights = Float64Array.from(ATTR_KEYS, (k) => { const w = POS_WEIGHTS[pos][k] ?? 0; return w > 0.05 ? w * w : 0; });
+  return { weights, total: weights.reduce((s, w) => s + w, 0) };
+});
+/** Index of each position in ALL_POS */
+export const POS_INDEX = Object.fromEntries(ALL_POS.map((pos, i) => [pos, i])) as Record<Pos, number>;
+
+const loaded = new Float64Array(ATTR_KEYS.length);
+/** Spelled out rather than looped over ATTR_KEYS: fixed property reads are several times faster and this runs constantly. */
+function load(a: Attributes) {
+  const v = loaded;
+  v[0] = a.finishing; v[1] = a.passing; v[2] = a.dribbling; v[3] = a.crossing; v[4] = a.tackling; v[5] = a.heading; v[6] = a.technique; v[7] = a.longShots; v[8] = a.marking;
+  v[9] = a.freeKicks; v[10] = a.penalties; v[11] = a.corners;
+  v[12] = a.positioning; v[13] = a.vision; v[14] = a.composure; v[15] = a.workRate; v[16] = a.aggression; v[17] = a.anticipation; v[18] = a.decisions; v[19] = a.leadership; v[20] = a.flair;
+  v[21] = a.pace; v[22] = a.acceleration; v[23] = a.stamina; v[24] = a.strength; v[25] = a.agility; v[26] = a.jumping; v[27] = a.balance;
+  v[28] = a.reflexes; v[29] = a.handling; v[30] = a.kicking; v[31] = a.aerialReach; v[32] = a.oneOnOnes; v[33] = a.command;
+}
+function loadedOverall(pos: number): number {
+  const { weights, total } = RATING[pos];
+  let sum = 0;
+  for (let i = 0; i < weights.length; i++) sum += loaded[i] * weights[i];
+  return clamp(Math.round(8 + sum / total * 4.55), 20, 99); // average 1..20 -> ~30..99
+}
 
 /** Overall rating (1-99) for a given position from attributes. */
 export function calcOverall(attrs: Attributes, pos: Pos): number {
-  const w = POS_WEIGHTS[pos];
-  let sum = 0, wsum = 0;
-  for (const k of ATTR_KEYS) {
-    const wt = w[k] ?? 0;
-    if (wt <= 0.05) continue;
-    // emphasise the most important attributes (square weighting)
-    const ww = wt * wt;
-    sum += attrs[k] * ww;
-    wsum += ww;
+  load(attrs);
+  return loadedOverall(POS_INDEX[pos]);
+}
+
+// related positions: smaller penalty than a completely foreign one
+const RELATED: Record<Pos, Pos[]> = {
+  GK: [], CB: ['DM', 'LB', 'RB'], LB: ['LW', 'CB', 'RB'], RB: ['RW', 'CB', 'LB'], DM: ['CM', 'CB'], CM: ['DM', 'AM'],
+  AM: ['CM', 'LW', 'RW', 'ST'], LW: ['RW', 'AM', 'LB', 'ST'], RW: ['LW', 'AM', 'RB', 'ST'], ST: ['AM', 'LW', 'RW'],
+};
+
+/** What a player's overall is multiplied by at each position other than his main one */
+function familiarity(p: Player, pos: Pos): number {
+  if (p.altPos.includes(pos)) return 0.98;
+  if (pos === 'GK' || p.pos === 'GK') return 0.45;
+  return RELATED[p.pos].includes(pos) ? 0.92 : 0.85;
+}
+
+/** Ratings are cached on the attributes under a symbol, which JSON and structured cloning (saves) ignore. */
+const RATINGS = Symbol('ratings');
+type Rated = Attributes & { [RATINGS]?: Uint8Array };
+
+/** Overall at every position, indexed by POS_INDEX. Call `attrsChanged` after mutating attributes, overall or positions. */
+export function positionRatings(p: Player): Uint8Array {
+  const attrs: Rated = p.attrs;
+  let r = attrs[RATINGS];
+  if (!r) {
+    load(attrs);
+    r = attrs[RATINGS] = Uint8Array.from(ALL_POS, (pos, i) => (pos === p.pos ? p.ovr : Math.round(loadedOverall(i) * familiarity(p, pos))));
   }
-  const avg = sum / wsum; // 1..20
-  // map 1..20 -> ~30..99 with slight curve
-  const ovr = 8 + avg * 4.55;
-  return clamp(Math.round(ovr), 20, 99);
+  return r;
 }
+export function attrsChanged(p: Player) { (p.attrs as Rated)[RATINGS] = undefined; }
 
-/** Best overall across all positions */
-export function bestPosition(attrs: Attributes, main: Pos, alts: Pos[]): { pos: Pos; ovr: number } {
-  let best = { pos: main, ovr: calcOverall(attrs, main) };
-  for (const p of alts) {
-    const o = calcOverall(attrs, p);
-    if (o > best.ovr) best = { pos: p, ovr: o };
-  }
-  return best;
-}
+/** Overall when playing at any position, in or out of his own */
+export function ovrAtPosition(p: Player, pos: Pos): number { return positionRatings(p)[POS_INDEX[pos]]; }
 
-/** Overall when playing out of position */
-export function ovrAtPosition(p: Player, pos: Pos): number {
-  if (pos === p.pos) return p.ovr;
-  const o = calcOverall(p.attrs, pos);
-  if (p.altPos.includes(pos)) return Math.round(o * 0.98);
-  // related positions penalty
-  const related: Record<Pos, Pos[]> = {
-    GK: [], CB: ['DM', 'LB', 'RB'], LB: ['LW', 'CB', 'RB'], RB: ['RW', 'CB', 'LB'], DM: ['CM', 'CB'], CM: ['DM', 'AM'],
-    AM: ['CM', 'LW', 'RW', 'ST'], LW: ['RW', 'AM', 'LB', 'ST'], RW: ['LW', 'AM', 'RB', 'ST'], ST: ['AM', 'LW', 'RW'],
-  };
-  if (pos === 'GK' || p.pos === 'GK') return Math.round(o * 0.45);
-  if (related[p.pos].includes(pos)) return Math.round(o * 0.92);
-  return Math.round(o * 0.85);
-}
-
+const PHYSICAL = new Set<AttrKey>(['pace', 'acceleration', 'stamina', 'agility', 'jumping', 'balance']);
+const MENTAL = new Set<AttrKey>(['positioning', 'vision', 'composure', 'decisions', 'anticipation', 'leadership']);
 const ageFactor = (age: number, key: AttrKey): number => {
-  const physical: AttrKey[] = ['pace', 'acceleration', 'stamina', 'agility', 'jumping', 'balance'];
-  const mental: AttrKey[] = ['positioning', 'vision', 'composure', 'decisions', 'anticipation', 'leadership'];
-  if (physical.includes(key)) {
+  if (PHYSICAL.has(key)) {
     if (age <= 27) return 1.05;
     if (age <= 30) return 1.0;
     if (age <= 33) return 0.92;
     return 0.84;
   }
-  if (mental.includes(key)) {
+  if (MENTAL.has(key)) {
     if (age <= 21) return 0.9;
     if (age <= 25) return 0.97;
     if (age <= 33) return 1.05;
@@ -192,14 +215,15 @@ export function calcWage(ovr: number, age: number, clubReputation: number): numb
   return Math.max(500, Math.round(w / 250) * 250);
 }
 
-export function ageOn(born: number, bornDay: number, day: number, seasonBaseYear: number): number {
-  // day = days since 1 July seasonBaseYear-ish; approximate the calendar date
-  const date = dayToDate(day);
-  let age = date.getUTCFullYear() - born;
-  const doy = Math.floor((date.getTime() - Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000) + 1;
-  if (doy < bornDay) age -= 1;
-  void seasonBaseYear;
-  return age;
+let today = { day: NaN, year: 0, dayOfYear: 0 };
+/** Age in whole years on game day `day`. */
+export function ageOn(born: number, bornDay: number, day: number): number {
+  if (today.day !== day) {
+    const date = dayToDate(day);
+    const year = date.getUTCFullYear();
+    today = { day, year, dayOfYear: Math.floor((date.getTime() - Date.UTC(year, 0, 1)) / 86400000) + 1 };
+  }
+  return today.year - born - (today.dayOfYear < bornDay ? 1 : 0);
 }
 
 export const EPOCH = Date.UTC(2026, 6, 1); // 1 July 2026 = day 0

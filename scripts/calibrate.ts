@@ -20,7 +20,7 @@ for (let i = 0; i < N; i++) {
   const fx: Fixture = { id: i, compId: 'ENG1', stage: 0, stageName: 'R', homeId: h.id, awayId: a.id, day: 0, leg: 0, tieId: null, neutral: false, played: false, result: null, knockout: false };
   const sim = new MatchSim(w.players, h, a, fx, {
     seed: i * 7919 + 1, homeLineup: pickLineup(h, w.players, 'ENG1'), awayLineup: pickLineup(a, w.players, 'ENG1'),
-    homeTactic: aiTactic(h, w.players, strength.get(h.id)! - strength.get(a.id)!, () => rng.next()), awayTactic: aiTactic(a, w.players, strength.get(a.id)! - strength.get(h.id)!, () => rng.next()),
+    homeTactic: aiTactic(h, strength.get(h.id)! - strength.get(a.id)!, () => rng.next()), awayTactic: aiTactic(a, strength.get(a.id)! - strength.get(h.id)!, () => rng.next()),
     knockout: false, neutral: false, userSide: null,
   });
   const r = sim.runAll();
@@ -57,7 +57,7 @@ for (let i = 0; i < 200; i++) {
   const fx: Fixture = { id: 9000 + i, compId: 'ENG1', stage: 0, stageName: 'R', homeId: top.id, awayId: bottom.id, day: 0, leg: 0, tieId: null, neutral: false, played: false, result: null, knockout: false };
   const home = i % 2 === 0;
   const h = home ? top : bottom, a = home ? bottom : top;
-  const sim = new MatchSim(w.players, h, a, { ...fx, homeId: h.id, awayId: a.id }, { seed: 555 + i, homeLineup: pickLineup(h, w.players, 'ENG1'), awayLineup: pickLineup(a, w.players, 'ENG1'), homeTactic: aiTactic(h, w.players, strength.get(h.id)! - strength.get(a.id)!, () => rng.next()), awayTactic: aiTactic(a, w.players, strength.get(a.id)! - strength.get(h.id)!, () => rng.next()), knockout: false, neutral: false, userSide: null });
+  const sim = new MatchSim(w.players, h, a, { ...fx, homeId: h.id, awayId: a.id }, { seed: 555 + i, homeLineup: pickLineup(h, w.players, 'ENG1'), awayLineup: pickLineup(a, w.players, 'ENG1'), homeTactic: aiTactic(h, strength.get(h.id)! - strength.get(a.id)!, () => rng.next()), awayTactic: aiTactic(a, strength.get(a.id)! - strength.get(h.id)!, () => rng.next()), knockout: false, neutral: false, userSide: null });
   const r = sim.runAll();
   const topGoals = home ? r.hg : r.ag, botGoals = home ? r.ag : r.hg;
   if (topGoals > botGoals) tw++; else if (topGoals === botGoals) td++; else tl++;

@@ -1,4 +1,4 @@
-import { Club, GameState, Player, Pos, ALL_POS, emptyStats } from './types';
+import { Club, GameState, Player, Pos, ALL_POS } from './types';
 import { RNG, hashString, clamp } from './rng';
 import { ClubDef, P } from './data/schema';
 import { ENG } from './data/players/eng';
@@ -9,7 +9,7 @@ import { FRA } from './data/players/fra';
 import { EURO } from './data/players/euro';
 import { EURO_EXTRA, ENG_LOWER, ESP_LOWER, GER_LOWER, ITA_LOWER, FRA_LOWER, X } from './data/clubs_extra';
 import { poolFor, nationalityMix } from './data/names';
-import { generateAttributes, calcOverall, calcValue, calcWage, dateToDay } from './attributes';
+import { generateAttributes, calcOverall, calcValue, calcWage, dateToDay, dayToDate } from './attributes';
 import { DEFAULT_TACTIC, emptyLineup, FORMATION_NAMES, bestFormation } from './tactics';
 
 export const LEAGUE_IDS = ['ENG1', 'ESP1', 'GER1', 'ITA1', 'FRA1'] as const;
@@ -46,7 +46,7 @@ export function makePlayer(
   id: number, name: string, pos: Pos, altPos: Pos[], born: number, nat: string, ovr: number, pot: number,
   clubId: number | null, clubRep: number, day: number, rng: RNG, regen = false,
 ): Player {
-  const age = 2026 - born;
+  const year = dayToDate(day).getUTCFullYear(), age = year - born;
   const attrs = generateAttributes(name, born, pos, ovr, age);
   const realOvr = calcOverall(attrs, pos);
   const potential = Math.max(realOvr, pot);
@@ -54,11 +54,10 @@ export function makePlayer(
   return {
     id, name, pos, altPos, born, bornDay: rng.int(1, 365), nat, attrs, ovr: realOvr, pot: potential, clubId,
     value, wage: calcWage(realOvr, age, clubRep),
-    contractEnd: 2027 + rng.weighted([0, 1, 2, 3, 4], [12, 30, 28, 20, 10]),
+    contractEnd: year + 1 + rng.weighted([0, 1, 2, 3, 4], [12, 30, 28, 20, 10]),
     number: 0, morale: rng.int(60, 82), condition: 100, sharpness: rng.int(80, 100), injury: null, suspension: {}, yellowsInComp: {},
     form: [], stats: {}, career: [], regen, loanFrom: null, transferListed: false, joinedDay: day - rng.int(0, 1500), unhappy: 0,
     preferredFoot: pos === 'LB' || pos === 'LW' ? (rng.chance(0.7) ? 'L' : 'R') : rng.chance(0.25) ? 'L' : 'R',
-    traits: [],
   };
 }
 
@@ -79,7 +78,7 @@ export function generatePlayer(state: GameState | null, rng: RNG, clubId: number
   const nat = pickNationality(rng, clubNation);
   const name = randomName(rng, nat);
   const age = rng.int(ageRange[0], ageRange[1]);
-  const born = 2026 - age;
+  const born = dayToDate(day).getUTCFullYear() - age;
   const id = state ? state.nextId.player++ : nextPlayerId();
   const p = makePlayer(id, name, pos, [], born, nat, clamp(ovr, 35, 92), defaultPotential(ovr, age, rng), clubId, clubRep, day, rng, true);
   return p;

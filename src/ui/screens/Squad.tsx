@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useGame, useStore } from '../store';
-import { Panel, PosTag, Ovr, PlayerLink, Bar, Seg } from '../components/common';
+import { Panel, PosTag, Ovr, Bar, Seg } from '../components/common';
 import { age, fmtMoney, POS_ORDER, conditionColor, moraleLabel, statAvg, contractLabel, flag } from '../util';
 import { Player } from '../../engine/types';
 
@@ -100,8 +100,4 @@ export function Squad() {
       </Panel>
     </div>
   );
-}
-
-export function PlayerRowMini({ p }: { p: Player }) {
-  return <div className="row gap4"><PosTag pos={p.pos} /><PlayerLink p={p} /><Ovr v={p.ovr} /></div>;
 }

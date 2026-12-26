@@ -1,6 +1,5 @@
-import { createGame, playableClubs } from '../src/engine/game';
+import { createGame } from '../src/engine/game';
 import { advanceDay, finishDay, simulateAIFixture, userFixtureOn } from '../src/engine/sim';
-import { leagueOrder } from '../src/engine/competitions';
 import { formatDay } from '../src/engine/attributes';
 import { calendarFor } from '../src/engine/season';
 
@@ -51,8 +50,8 @@ for (let s = 0; s < seasons; s++) {
   console.log(`\n=== Season ${year}/${String(year + 1).slice(2)} ===`);
   for (const h of st.honours.filter((h) => h.season === `${year}/${String(year + 1).slice(2)}`)) console.log(`${h.compName}: ${st.clubs[h.winnerId].name}${h.runnerUpId ? ` (runner-up ${st.clubs[h.runnerUpId].name})` : ''}${h.topScorer ? ` — top scorer ${st.players[h.topScorer.playerId]?.name} ${h.topScorer.goals}` : ''}`);
   for (const lid of ['ENG1', 'ESP1', 'GER1', 'ITA1', 'FRA1']) {
-    const order = st.lastSeasonTables[lid];
-    console.log(lid, order.slice(0, 6).map((id) => st.clubs[id].short).join(' ') + ' ... ' + order.slice(-3).map((id) => st.clubs[id].short).join(' '));
+  const order = st.lastSeasonTables[lid];
+      console.log(lid, order.slice(0, 6).map((id) => st.clubs[id].short).join(' ') + ' ... ' + order.slice(-3).map((id) => st.clubs[id].short).join(' '));
   }
   const awards = st.awards.filter((a) => a.season === `${year}/${String(year + 1).slice(2)}` && !a.name.includes('Month'));
   console.log(awards.map((a) => `${a.name}: ${st.players[a.playerId]?.name} (${a.detail})`).join('\n'));
@@ -69,7 +68,6 @@ for (let s = 0; s < seasons; s++) {
     for (let i = 1; i < list.length; i++) { if (list[i].day === list[i - 1].day) { clashes++; if (clashes < 5) console.log('CLASH', st.clubs[id].name, formatDay(list[i].day), list[i - 1].comp, list[i].comp); } else if (list[i].day - list[i - 1].day < 2) tight++; }
   }
   console.log('fixture clashes', clashes, 'tight(1 day)', tight, 'total fixtures', Object.keys(st.fixtures).length);
-  const ars = st.clubs[1];
   console.log('Arsenal fixtures:', byClub.get(1)!.length, byClub.get(1)!.slice(0, 12).map((x) => `${formatDay(x.day, { year: false })} ${x.comp}`).join(', '));
 }
 const gs = Object.values(st.players).filter((p) => p.clubId !== null);
@@ -77,11 +75,9 @@ console.log('avg ovr top5 clubs', (gs.filter((p) => ['ENG1', 'ESP1', 'GER1', 'IT
 console.log('total time', Date.now() - t0, 'ms');
 {
   const lid = 'ENG1';
-  const order = st.lastSeasonTables[lid];
   console.log('\nPL scorers last season (ALL comps):');
   const ps = Object.values(st.players).filter((p) => p.career.length && p.clubId && st.clubs[p.clubId].leagueId === lid).sort((a, b) => (b.career[b.career.length - 1]?.goals ?? 0) - (a.career[a.career.length - 1]?.goals ?? 0)).slice(0, 8);
   console.log(ps.map((p) => `${p.name} ${p.career[p.career.length - 1].goals}g/${p.career[p.career.length - 1].apps}app`).join(', '));
-  void order;
   const ars = st.clubs[1];
   const wages = ars.players.reduce((s, id) => s + st.players[id].wage, 0);
   console.log('Arsenal weekly wages', (wages / 1e3).toFixed(0), 'K; top value', st.players[ars.players.slice().sort((a, b) => st.players[b].value - st.players[a].value)[0]].name, (st.players[ars.players.slice().sort((a, b) => st.players[b].value - st.players[a].value)[0]].value / 1e6).toFixed(1), 'M');

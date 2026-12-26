@@ -13,7 +13,6 @@ function tryBuild(rng: RNG, nPots: number, potSize: number, perPot: number): Swi
   const n = nPots * potSize;
   const pot = (s: number) => Math.floor(s / potSize);
   const edges: { a: number; b: number }[] = [];
-  const deg: number[][] = Array.from({ length: n }, () => Array(nPots).fill(0));
   // Build pairings pot by pot
   for (let i = 0; i < nPots; i++) {
     for (let j = i; j < nPots; j++) {
@@ -29,7 +28,6 @@ function tryBuild(rng: RNG, nPots: number, potSize: number, perPot: number): Swi
       }
     }
   }
-  for (const e of edges) { deg[e.a][pot(e.b)]++; deg[e.b][pot(e.a)]++; }
   const matchdays = nPots * perPot;
   // Edge colouring with Kempe-chain heuristic
   const color = new Array(edges.length).fill(-1);
@@ -60,27 +58,19 @@ function tryBuild(rng: RNG, nPots: number, potSize: number, perPot: number): Swi
     if (at[b].has(ca) || at[a].has(ca)) return null;
     color[ei] = ca; at[a].set(ca, ei); at[b].set(ca, ei);
   }
-  // Home/away balance: orient edges so each vertex has ~half home per pot (perPot=2 -> 1H 1A; perPot=1 -> alternate)
-  const homeCount = Array(n).fill(0);
+  // Home/away balance. Everyone has an even number of games against each pot (perPot 2) or in all (perPot 1); walking along
+  // unused games until stuck always ends where it began, so hosting whoever comes next gives as many home games as away.
   const games = edges.map((e, i) => ({ home: e.a, away: e.b, md: color[i] }));
-  // Greedy orientation: for perPot=2 ensure per pot 1H/1A
-  if (perPot === 2) {
-    const perPotHome: Map<string, number> = new Map();
-    for (const g of games) {
-      const key = (v: number, p: number) => `${v}:${p}`;
-      const ha = perPotHome.get(key(g.home, pot(g.away))) ?? 0;
-      const hb = perPotHome.get(key(g.away, pot(g.home))) ?? 0;
-      if (ha >= 1 && hb < 1) { const t = g.home; g.home = g.away; g.away = t; }
-      perPotHome.set(key(g.home, pot(g.away)), (perPotHome.get(key(g.home, pot(g.away))) ?? 0) + 1);
-    }
-  } else {
-    for (const g of games) { if (homeCount[g.home] > homeCount[g.away]) { const t = g.home; g.home = g.away; g.away = t; } homeCount[g.home]++; }
-    for (let pass = 0; pass < 50; pass++) {
-      let changed = false;
-      for (const g of games) {
-        if (homeCount[g.home] - homeCount[g.away] >= 2) { homeCount[g.home]--; homeCount[g.away]++; const t = g.home; g.home = g.away; g.away = t; changed = true; }
-      }
-      if (!changed) break;
+  const groups = new Map<string, typeof games>();
+  for (const g of games) { const key = perPot % 2 ? '' : [pot(g.home), pot(g.away)].sort().join(); groups.set(key, [...(groups.get(key) ?? []), g]); }
+  for (const left of groups.values()) {
+    let v = -1;
+    while (left.length) {
+      let i = left.findIndex((g) => g.home === v || g.away === v);
+      if (i < 0) { i = 0; v = left[0].home; }
+      const [g] = left.splice(i, 1);
+      if (g.home !== v) [g.home, g.away] = [g.away, g.home];
+      v = g.away;
     }
   }
   // sanity: per matchday each vertex once
