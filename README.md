@@ -60,6 +60,18 @@ npx tsx scripts/season.ts 2   # simulate two full seasons and print tables, hono
 npx tsx scripts/viztest.ts 6  # stress-test the 2D match visualisation headlessly
 ```
 
+## Tests
+
+```bash
+npm test               # about 25 seconds
+RUNS=20 npm test       # more random careers
+```
+
+- `tests/proofs.test.ts` checks rules with finitely many cases exhaustively: fixture dates for every year of the 400-year calendar cycle, round robins, both European league-phase templates, shoot-outs, league tables.
+- `tests/match.test.ts` plays thousands of random matches and checks that every result adds up.
+- `tests/career.test.ts` runs careers with a manager doing random things and checks `tests/invariants.ts` (what must be true of any saved game) along the way, and that reloading changes nothing.
+- `tests/regressions.test.ts` has a property for each bug fixed so far. Add one with every fix.
+
 ## Notes
 
 Club and player names are used descriptively for a personal, non-commercial project. No crests or likenesses are included.

@@ -1,6 +1,6 @@
 import { Club, Competition, CupStage, Fixture, GameState, Standing } from './types';
 import { RNG, hashString } from './rng';
-import { SeasonCalendar, leagueWeekendSlots } from './calendar';
+import { SeasonCalendar, leagueDays } from './calendar';
 import { dayOfWeek } from './attributes';
 import { swissTemplate } from './swiss';
 
@@ -75,16 +75,7 @@ export function createLeague(state: GameState, cal: SeasonCalendar, id: string, 
   };
   state.competitions[id] = comp;
   const rounds = roundRobin(teamIds, rng);
-  const weekends = leagueWeekendSlots(cal, id, nation);
-  const midweeks = cal.leagueMidweeks[id] ?? [];
-  let slots = weekends.slice();
-  if (slots.length < rounds.length) {
-    const need = rounds.length - slots.length;
-    slots = [...slots, ...midweeks.slice(0, need)].sort((a, b) => a - b);
-  }
-  // still short? add extra Tuesdays after the nominal end
-  let extra = cal.leagueEnd[id] + 3;
-  while (slots.length < rounds.length) { slots.push(extra); extra += 4; }
+  const slots = leagueDays(cal, id, nation, rounds.length);
   rounds.forEach((rd, i) => {
     const day = slots[i];
     for (const [h, a] of rd) newFixture(state, { compId: id, stage: i, stageName: `Matchday ${i + 1}`, homeId: h, awayId: a, day, leg: 0, tieId: null, neutral: false, knockout: false });

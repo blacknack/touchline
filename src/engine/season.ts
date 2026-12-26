@@ -6,6 +6,7 @@ import { LAST_SEASON_ORDER, LAST_SEASON_CUPS, LAST_SEASON_EURO, LAST_SEASON_OTHE
 import { NATIONS } from './data/nations';
 import { LEAGUE_IDS, LEAGUE_NATION, generatePlayer } from './world';
 import { bestFormation } from './tactics';
+import { joinClub } from './squads';
 import { generateAttributes, calcOverall, calcValue, calcWage, seasonLabel } from './attributes';
 
 export const LEAGUE_META: Record<string, { name: string; short: string; color: string; rep: number; prize: number }> = {
@@ -208,9 +209,10 @@ export function startSeason(state: GameState) {
   // Spain
   {
     const liga = clubsIn('ESP', [1]), lower = rng.shuffle(clubsIn('ESP', [2, 3]));
-    const nonSC = liga.filter((id) => !supercopa.includes(id));
-    const r1 = [...nonSC, ...lower.slice(0, 56 - nonSC.length)];
-    const r32extra = lower.slice(56 - nonSC.length, 56 - nonSC.length + (32 - 14 - supercopa.length));
+    // Supercopa clubs join in the Round of 32, along with just enough lower-division sides for the first two rounds to leave 32 in all
+    const rest = [...liga, ...lower].filter((id) => !supercopa.includes(id));
+    const late = Math.max(0, Math.ceil((4 * (32 - supercopa.length) - rest.length) / 3)), early = 4 * (32 - supercopa.length - late);
+    const r1 = rest.slice(0, early), r32extra = rest.slice(early, early + late);
     mk('ESP_CDR', [single('First Round', true), single('Second Round', true), single('Round of 32', true), single('Round of 16', true), single('Quarter-final', true), twoLeg('Semi-final'), single('Final', false, true)], [r1, [], [...supercopa, ...r32extra], [], [], [], []], [...r1, ...supercopa, ...r32extra]);
   }
   // Germany
@@ -331,7 +333,7 @@ export function boostPromotedSquad(state: GameState, club: Club, rng: RNG) {
     const pos = rng.pick(['CB', 'CM', 'ST', 'GK', 'LW', 'RW', 'DM', 'RB', 'LB', 'AM'] as Pos[]);
     const p = generatePlayer(state, rng, club.id, club.nation, club.reputation, pos, Math.round(target + 3 + rng.normal(0, 2)), state.day, [22, 30]);
     p.contractEnd = state.seasonYear + 1 + rng.int(2, 4);
-    state.players[p.id] = p; club.players.push(p.id);
+    joinClub(state, p, club);
   }
   club.balance += 40e6; club.transferBudget += 25e6;
 }

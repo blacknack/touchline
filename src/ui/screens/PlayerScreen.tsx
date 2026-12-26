@@ -42,7 +42,7 @@ export function PlayerScreen() {
           </div>
         </div>
         <div className="col gap4">
-          {mine && <>
+          {mine && p.loanFrom === null && <>
             <button className="btn primary" onClick={() => setRenewOpen(true)}>Offer new contract</button>
             <button className="btn" onClick={() => toggleList(p.id)}>{p.transferListed ? 'Remove from transfer list' : 'Transfer list'}</button>
             <button className="btn danger" onClick={() => { if (confirm(`Release ${p.name}? Remaining contract will be partly paid off.`)) { release(p.id); back(); } }}>Release</button>

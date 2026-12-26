@@ -76,7 +76,7 @@ export function Transfers() {
 
 function Offers() {
   const state = useGame();
-  const { confirmOffer, rejectOffer, acceptSale } = useStore.getState();
+  const { settleOffer, rejectOffer } = useStore.getState();
   const incoming = state.offers.filter((o) => o.isUserSale && o.status === 'pending');
   const mine = state.offers.filter((o) => o.isUserBid && o.status !== 'withdrawn').sort((a, b) => b.day - a.day).slice(0, 30);
   return (
@@ -87,7 +87,7 @@ function Offers() {
           <div key={o.id} style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
             <div className="row between"><div><PlayerLink p={p} /> <span className="muted small">({p.pos}, {p.ovr})</span></div><span className="mono bold gold">{fmtMoney(o.fee)}</span></div>
             <div className="small muted">from <ClubName club={state.clubs[o.toClubId]} /> · value {fmtMoney(p.value)} · {formatDay(o.day, { year: false })}</div>
-            <div className="row gap4 mt8"><button className="btn sm primary" onClick={() => acceptSale(o.id)}>Accept</button><button className="btn sm" onClick={() => rejectOffer(o.id)}>Reject</button></div>
+            <div className="row gap4 mt8"><button className="btn sm primary" onClick={() => settleOffer(o.id)}>Accept</button><button className="btn sm" onClick={() => rejectOffer(o.id)}>Reject</button></div>
           </div>); })}
       </Panel>
       <Panel title="Your bids" tight>
@@ -96,7 +96,7 @@ function Offers() {
           <div key={o.id} style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
             <div className="row between"><div><PlayerLink p={p} /> <span className="muted small">({p.pos}, {p.ovr})</span></div><span className="mono">{o.isLoan ? 'Loan' : fmtMoney(o.fee)} · {fmtMoney(o.wage)}/wk</span></div>
             <div className="small" style={{ color }}>{o.status.replace('_', ' ')}{o.response ? ` — ${o.response}` : ''}</div>
-            {o.status === 'accepted' && <div className="row gap4 mt8"><button className="btn sm primary" onClick={() => confirmOffer(o.id)}>Complete signing</button><button className="btn sm" onClick={() => rejectOffer(o.id)}>Withdraw</button></div>}
+            {o.status === 'accepted' && <div className="row gap4 mt8"><button className="btn sm primary" onClick={() => settleOffer(o.id)}>Complete signing</button><button className="btn sm" onClick={() => rejectOffer(o.id)}>Withdraw</button></div>}
             {o.status === 'rejected' && o.counterFee && <div className="row gap4 mt8"><button className="btn sm" onClick={() => useStore.getState().bid(p.id, o.counterFee!, o.wage, o.years)}>Bid {fmtMoney(o.counterFee)}</button></div>}
           </div>); })}
       </Panel>

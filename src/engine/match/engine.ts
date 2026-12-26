@@ -39,7 +39,7 @@ export interface TeamState {
   bench: number[];
   subsUsed: number;
   subWindows: number;
-  lastSubMinute: number;
+  lastSubWindow: string;
   goals: number;
   stats: TeamMatchStats;
   yellow: Set<number>;
@@ -76,6 +76,12 @@ export interface MinuteSnapshot {
 
 const MENTALITY_ATT: Record<Tactic['mentality'], number> = { 'very-defensive': 0.78, defensive: 0.89, balanced: 1.0, attacking: 1.1, 'very-attacking': 1.2 };
 const MENTALITY_DEF: Record<Tactic['mentality'], number> = { 'very-defensive': 1.14, defensive: 1.07, balanced: 1.0, attacking: 0.93, 'very-attacking': 0.85 };
+
+/** Whether a shoot-out is settled after `kicks` kicks in all: one side is further ahead than the other has kicks left (best of five, then round by round) */
+export function shootoutOver(kicks: number, first: number, second: number): boolean {
+  const taken = [Math.ceil(kicks / 2), Math.floor(kicks / 2)], rounds = Math.max(5, taken[0]);
+  return first > second + rounds - taken[1] || second > first + rounds - taken[0];
+}
 
 /** Attack-over-defence ratio, and the powers of it that drive how attacks unfold */
 interface Edge { ratio: number; situation: number; shot: number; breakdown: number }
@@ -133,7 +139,7 @@ export class MatchSim {
     lineup.starters.forEach((id, i) => { if (id !== null && this.players[id]) onPitch.push(this.place(enter(id, 6.0), slots, i, slots[i]?.pos ?? 'CM')); });
     const bench = lineup.bench.filter((x): x is number => x !== null && !!this.players[x]);
     return {
-      side, club, tactic, slots, squad: [...onPitch, ...bench.map((id) => enter(id, 0))], onPitch, bench, subsUsed: 0, subWindows: 0, lastSubMinute: -10, goals: 0,
+      side, club, tactic, slots, squad: [...onPitch, ...bench.map((id) => enter(id, 0))], onPitch, bench, subsUsed: 0, subWindows: 0, lastSubWindow: '', goals: 0,
       stats: { possession: 50, shots: 0, onTarget: 0, blocked: 0, xg: 0, corners: 0, fouls: 0, offsides: 0, yellows: 0, reds: 0, saves: 0, bigChances: 0, passes: 0, passAcc: 0, tackles: 0 },
       yellow: new Set(), starters: onPitch.map((o) => o.id), benchStart: bench.slice(),
       scorers: [], penTaker: lineup.penaltyTaker, fkTaker: lineup.freeKickTaker, ckTaker: lineup.cornerTaker,
@@ -216,7 +222,7 @@ export class MatchSim {
 
   push(type: MatchEvent['type'], side: Side | null, ctx: Record<string, any> = {}, ids: { playerId?: number; secondaryId?: number; xg?: number } = {}) {
     if (this.opts.keyEventsOnly && type !== 'var' && !KEY_EVENTS.has(type)) { this.rng.next(); return; } // same draw as picking a line
-    const text = say(this.rng, ctx.key ?? type, { ...ctx, score: this.scoreStr(), venue: this.venue });
+    const text = say(this.rng, ctx.key ?? type, { score: this.scoreStr(), venue: this.venue, ...ctx });
     const ev: MatchEvent = { minute: this.minute, added: this.added, type, side, text, score: [this.H.goals, this.A.goals], ...ids };
     this.events.push(ev);
   }
@@ -339,12 +345,8 @@ export class MatchSim {
     if (this.rng.chance(pScore)) { this.pens[idx]++; this.push('shootout_goal', side, { p: taker.p.name, score: `${this.pens[0]}-${this.pens[1]}` }, { playerId: taker.id }); }
     else { this.push('shootout_miss', side, { p: taker.p.name, gk: gk?.p.name }, { playerId: taker.id }); if (gk && this.rng.chance(0.6)) this.rate(gk, 0.3); }
     this.shootoutIdx++;
-    // decide
-    const kicksTaken = [0, 0]; kicksTaken[this.shootoutFirst === 'H' ? 0 : 1] = Math.ceil(this.shootoutIdx / 2); kicksTaken[this.shootoutFirst === 'H' ? 1 : 0] = Math.floor(this.shootoutIdx / 2);
-    const rem = [5 - kicksTaken[0], 5 - kicksTaken[1]];
-    const decided = (this.shootoutIdx >= 10 && kicksTaken[0] === kicksTaken[1] && this.pens[0] !== this.pens[1]) ||
-      (this.shootoutIdx < 10 && (this.pens[0] > this.pens[1] + Math.max(0, rem[1]) || this.pens[1] > this.pens[0] + Math.max(0, rem[0])));
-    if (decided) { this.inShootout = false; this.finished = true; this.push('shootout_end', null, { key: 'fulltime' }); }
+    const [first, second] = this.shootoutFirst === 'H' ? this.pens : [this.pens[1], this.pens[0]];
+    if (shootoutOver(this.shootoutIdx, first, second)) { this.inShootout = false; this.finished = true; this.push('shootout_end', null, { key: 'fulltime', score: `${this.scoreStr()} (${this.pens[0]}-${this.pens[1]} on penalties)` }); }
   }
 
   // ───────────────────────── minute simulation ─────────────────────────
@@ -487,6 +489,7 @@ export class MatchSim {
     T.stats.shots++; T.stats.xg += 0.76;
     const r = rng.next();
     if (r < pGoal) {
+      T.stats.onTarget++;
       this.goal(T, D, taker, undefined, 'pen', 0.76);
     } else if (r < pGoal + (1 - pGoal) * 0.6 && gk) {
       T.stats.onTarget++; D.stats.saves++;
@@ -601,7 +604,10 @@ export class MatchSim {
   }
 
   // ───────────────────────── substitutions / tactics ─────────────────────────
-  canSub(t: TeamState): boolean { return t.subsUsed < 5 && t.bench.length > 0; }
+  /** Five substitutes in three stoppages; the breaks between periods don't count as one */
+  canSub(t: TeamState): boolean { return t.subsUsed < 5 && t.bench.length > 0 && (t.subWindows < 3 || this.atBreak() || t.lastSubWindow === this.clock()); }
+  private clock() { return `${this.period}:${this.minute}+${this.added}`; }
+  private atBreak() { return this.added === 0 && this.minute === (this.period === 2 ? 45 : this.period === 3 ? 90 : this.period === 4 ? 105 : -1); }
 
   substitute(side: Side, outId: number, inId: number, newPos?: Pos): boolean {
     const t = this.team(side);
@@ -613,8 +619,7 @@ export class MatchSim {
     t.onPitch[outIdx] = this.place(sub, t.slots, out.slot, newPos ?? (sub.p.pos === 'GK' ? 'GK' : out.pos));
     t.bench = t.bench.filter((x) => x !== inId);
     t.subsUsed++;
-    if (this.minute !== t.lastSubMinute && !(this.minute === 45 && this.period === 2 && this.added === 0)) t.subWindows++;
-    t.lastSubMinute = this.minute;
+    if (!this.atBreak() && t.lastSubWindow !== this.clock()) { t.subWindows++; t.lastSubWindow = this.clock(); }
     this.push('sub', side, { team: t.club.name, p: sub.p.name, a: out.p.name }, { playerId: inId, secondaryId: outId });
     this.recompute(t);
     return true;
@@ -663,7 +668,7 @@ export class MatchSim {
         t.tactic = { ...t.tactic, mentality: 'defensive', timeWasting: true }; this.recompute(t);
       }
       // substitutions
-      if (!this.canSub(t) || t.subWindows >= 3) continue;
+      if (!this.canSub(t)) continue;
       if (this.minute < 46 && !(this.period === 2 && this.minute === 46)) {
         // injuries are handled elsewhere; first-half subs only for injuries
         continue;
@@ -776,8 +781,7 @@ export class MatchSim {
 
   /** Run to completion */
   runAll(): MatchResult {
-    let guard = 0;
-    while (!this.finished && guard++ < 400) this.advance();
+    while (!this.finished) this.advance();
     return this.result();
   }
 }

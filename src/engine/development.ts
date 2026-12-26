@@ -1,9 +1,10 @@
 import { AttrKey, GameState, Player, Pos, ALL_POS } from './types';
 import { RNG, hashString, clamp } from './rng';
-import { ATTR_KEYS, GK_KEYS, POS_WEIGHTS, attrsChanged, calcOverall, calcValue, calcWage, ageOn } from './attributes';
+import { ATTR_KEYS, GK_KEYS, POS_WEIGHTS, attrsChanged, calcOverall, calcValue, calcWage, ageOn, dateToDay } from './attributes';
 import { generatePlayer } from './world';
 import { addNews } from './season';
 import { contractDemand } from './transfers';
+import { fillSquads, joinClub, leaveClub, makeFreeAgent } from './squads';
 
 const PHYS: AttrKey[] = ['pace', 'acceleration', 'stamina', 'agility', 'jumping', 'balance', 'strength'];
 const MENTAL: AttrKey[] = ['positioning', 'vision', 'composure', 'decisions', 'anticipation', 'leadership', 'workRate'];
@@ -27,7 +28,7 @@ export function developPlayer(state: GameState, p: Player, rng: RNG, months = 1)
   const age = ageOn(p.born, p.bornDay, state.day);
   const club = p.clubId !== null ? state.clubs[p.clubId] : null;
   const apps = p.stats['ALL']?.apps ?? 0;
-  const seasonProgress = clamp((state.day - (state.seasonYear - 2026) * 365) / 300, 0.1, 1);
+  const seasonProgress = clamp((state.day - dateToDay(state.seasonYear, 7, 1)) / 300, 0.1, 1);
   const playingTime = clamp(apps / (30 * seasonProgress), 0, 1.2);
   const gap = p.pot - p.ovr;
   let rate: number; // expected ovr change per month
@@ -49,8 +50,8 @@ export function developPlayer(state: GameState, p: Player, rng: RNG, months = 1)
     p.attrs[k] = clamp(p.attrs[k] + dir, 1, 20);
   }
   const newOvr = calcOverall(p.attrs, p.pos);
-  if (newOvr > p.pot + 1 && age <= 27) p.pot = newOvr; // late bloomer
   p.ovr = newOvr;
+  p.pot = Math.max(p.pot, newOvr); // late bloomer
   attrsChanged(p);
   p.value = calcValue(p.ovr, age, p.pot, p.pos);
 }
@@ -78,8 +79,7 @@ export function retirements(state: GameState) {
   }
   for (const p of retired) {
     const club = p.clubId !== null ? state.clubs[p.clubId] : null;
-    if (club) { club.players = club.players.filter((id) => id !== p.id); club.lineup.starters = club.lineup.starters.map((x) => (x === p.id ? null : x)); club.lineup.bench = club.lineup.bench.map((x) => (x === p.id ? null : x)); }
-    state.freeAgents = state.freeAgents.filter((id) => id !== p.id);
+    leaveClub(state, p);
     if (club?.id === state.manager.clubId || p.ovr >= 82) addNews(state, { category: 'general', title: `${p.name} retires`, body: `${p.name} (${state.seasonYear + 1 - p.born}) has announced his retirement from football${club ? ` after his spell at ${club.name}` : ''}.`, playerId: p.id });
     delete state.players[p.id];
   }
@@ -92,11 +92,7 @@ export function contractExpiry(state: GameState) {
   for (const p of Object.values(state.players)) {
     if (p.clubId === null) continue;
     // loans end
-    if (p.loanFrom !== null) {
-      const to = state.clubs[p.clubId]; const from = state.clubs[p.loanFrom];
-      if (to && from) { to.players = to.players.filter((id) => id !== p.id); from.players.push(p.id); p.clubId = from.id; p.loanFrom = null; }
-      continue;
-    }
+    if (p.loanFrom !== null) { leaveClub(state, p); joinClub(state, p, state.clubs[p.loanFrom]); p.loanFrom = null; }
     if (p.contractEnd > expiringYear) continue;
     const club = state.clubs[p.clubId];
     if (club.id !== state.manager.clubId) {
@@ -105,21 +101,17 @@ export function contractExpiry(state: GameState) {
       const age = expiringYear - p.born;
       if (p.ovr >= avg - 5 && age <= 33 && rng.chance(0.75)) { const d = contractDemand(state, p); p.wage = d.wage; p.contractEnd = expiringYear + d.years; continue; }
     }
-    // release
-    club.players = club.players.filter((id) => id !== p.id);
-    club.lineup.starters = club.lineup.starters.map((x) => (x === p.id ? null : x)); club.lineup.bench = club.lineup.bench.map((x) => (x === p.id ? null : x));
-    p.clubId = null; state.freeAgents.push(p.id);
+    makeFreeAgent(state, p);
     if (club.id === state.manager.clubId) addNews(state, { category: 'contract', title: `${p.name} leaves on a free`, body: `${p.name}'s contract has expired and he has left ${club.name}.`, playerId: p.id, important: true });
   }
   // AI clubs sign free agents to fill squads
   const fas = state.freeAgents.map((id) => state.players[id]).filter(Boolean).sort((a, b) => b.ovr - a.ovr);
   for (const c of Object.values(state.clubs)) {
     if (c.id === state.manager.clubId) continue;
-    while (c.players.length < 21 && fas.length) {
-      const p = fas.shift()!; if (!p) break;
-      if (p.ovr < c.reputation * 0.55) { continue; }
-      state.freeAgents = state.freeAgents.filter((id) => id !== p.id);
-      p.clubId = c.id; c.players.push(p.id); p.wage = calcWage(p.ovr, expiringYear - p.born, c.reputation); p.contractEnd = expiringYear + 2;
+    while (c.players.length < 21 && fas.length && fas[0].ovr >= c.reputation * 0.55) {
+      const p = fas.shift()!;
+      leaveClub(state, p); joinClub(state, p, c);
+      p.wage = calcWage(p.ovr, expiringYear - p.born, c.reputation); p.contractEnd = expiringYear + 2;
     }
   }
 }
@@ -137,9 +129,10 @@ export function youthIntake(state: GameState) {
       p.pot = clamp(Math.round(p.ovr + rng.int(12, 30) + (c.reputation > 80 ? 5 : 0)), p.ovr + 5, 94);
       p.contractEnd = state.seasonYear + 1 + 3; p.wage = Math.max(500, Math.round(p.wage * 0.4 / 50) * 50);
       p.number = 40 + rng.int(0, 59);
-      state.players[p.id] = p; c.players.push(p.id);
+      joinClub(state, p, c);
       names.push(`${p.name} (${p.pos}, ${p.ovr}/${p.pot})`);
     }
     if (c.id === state.manager.clubId) addNews(state, { category: 'youth', title: 'Youth intake', body: `The academy has promoted ${n} players to the first-team squad: ${names.join(', ')}.`, important: true });
   }
+  fillSquads(state, rng);
 }

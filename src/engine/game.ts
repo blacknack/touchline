@@ -2,9 +2,10 @@ import { GameState } from './types';
 import { buildWorld, SEASON_START_DAY } from './world';
 import { startSeason, addNews } from './season';
 import { pickLineup } from './tactics';
+import { joinClub } from './squads';
 import { NATIONS } from './data/nations';
 
-export const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 
 export function createGame(seed: number, clubId: number, managerName: string): GameState {
   const day = SEASON_START_DAY;
@@ -30,4 +31,21 @@ export function createGame(seed: number, clubId: number, managerName: string): G
 
 export function playableClubs(state: GameState) {
   return Object.values(state.clubs).filter((c) => c.tier === 1 && ['ENG1', 'ESP1', 'GER1', 'ITA1', 'FRA1'].includes(c.leagueId ?? ''));
+}
+
+/** Bring a save from an older version up to date */
+export function migrate(state: GameState): GameState {
+  if (state.version < 2) {
+    // offer ids could repeat, shirt numbers could clash or be missing, and potential could fall behind ability
+    state.offers.forEach((o, i) => { o.id = i + 1; });
+    state.nextId.offer = state.offers.length + 1;
+    for (const club of Object.values(state.clubs)) {
+      const ids = club.players;
+      club.players = [];
+      for (const id of ids) joinClub(state, state.players[id], club);
+    }
+    for (const p of Object.values(state.players)) p.pot = Math.max(p.pot, p.ovr);
+    state.version = SAVE_VERSION;
+  }
+  return state;
 }
