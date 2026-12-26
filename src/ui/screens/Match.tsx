@@ -255,8 +255,8 @@ function Live() {
         </Panel>
         <Panel title={`${state.clubs[me.club.id].short} on the pitch`} tight>
           <div className="lineup-list" style={{ padding: '4px 12px' }}>
-            {me.onPitch.map((o) => { const p = state.players[o.id]; const fat = me.fatigue[o.id] ?? 1; return (
-              <div key={o.id} className="p"><span className="num">{p.number}</span><PosTag pos={o.pos} /><span className="grow">{surname(p.name)}{events.some((e) => (e.type === 'yellow' || e.type === 'second_yellow') && e.playerId === o.id) ? ' 🟨' : ''}{goalsShown.some((e) => e.playerId === o.id) ? ' ⚽' : ''}</span><span className="tiny" style={{ color: conditionColor(fat * 100) }}>{Math.round(fat * 100)}%</span><Rating v={me.ratings[o.id] ?? 6} /></div>); })}
+            {me.onPitch.map((o) => { const p = state.players[o.id]; const fat = o.fatigue; return (
+              <div key={o.id} className="p"><span className="num">{p.number}</span><PosTag pos={o.pos} /><span className="grow">{surname(p.name)}{events.some((e) => (e.type === 'yellow' || e.type === 'second_yellow') && e.playerId === o.id) ? ' 🟨' : ''}{goalsShown.some((e) => e.playerId === o.id) ? ' ⚽' : ''}</span><span className="tiny" style={{ color: conditionColor(fat * 100) }}>{Math.round(fat * 100)}%</span><Rating v={o.rating} /></div>); })}
           </div>
         </Panel>
       </div>
@@ -295,7 +295,7 @@ function SubModal({ onClose, side }: { onClose: () => void; side: Side }) {
     <Modal title={`Substitution (${5 - t.subsUsed} remaining, ${3 - t.subWindows} windows)`} onClose={onClose} width={720}>
       {injured.length > 0 && <div className="red small mb8">🩹 {injured.map((id) => state.players[id].name).join(', ')} injured — replace now.</div>}
       <div className="grid grid2">
-        <div><div className="tiny dim bold mb8">OFF</div><div className="lineup-list">{t.onPitch.filter((o) => o.pos !== 'GK' || true).map((o) => { const p = state.players[o.id]; return <div key={o.id} className="p clickable" style={{ background: out === o.id ? '#243040' : undefined }} onClick={() => setOut(o.id)}><span className="num">{p.number}</span><PosTag pos={o.pos} /><span className="grow">{surname(p.name)}{injured.includes(o.id) ? ' 🩹' : ''}</span><span className="tiny" style={{ color: conditionColor((t.fatigue[o.id] ?? 1) * 100) }}>{Math.round((t.fatigue[o.id] ?? 1) * 100)}%</span><Rating v={t.ratings[o.id] ?? 6} /></div>; })}</div></div>
+        <div><div className="tiny dim bold mb8">OFF</div><div className="lineup-list">{t.onPitch.filter((o) => o.pos !== 'GK' || true).map((o) => { const p = state.players[o.id]; return <div key={o.id} className="p clickable" style={{ background: out === o.id ? '#243040' : undefined }} onClick={() => setOut(o.id)}><span className="num">{p.number}</span><PosTag pos={o.pos} /><span className="grow">{surname(p.name)}{injured.includes(o.id) ? ' 🩹' : ''}</span><span className="tiny" style={{ color: conditionColor(o.fatigue * 100) }}>{Math.round(o.fatigue * 100)}%</span><Rating v={o.rating} /></div>; })}</div></div>
         <div><div className="tiny dim bold mb8">ON</div><div className="lineup-list">{t.bench.map((id) => { const p = state.players[id]; return <div key={id} className="p clickable" style={{ background: inn === id ? '#243040' : undefined }} onClick={() => setInn(id)}><span className="num">{p.number}</span><PosTag pos={p.pos} /><span className="grow">{surname(p.name)}</span>{outSlot && <span className="tiny muted">{ovrAtPosition(p, outSlot.pos)} at {outSlot.pos}</span>}<span className="mono muted">{p.ovr}</span></div>; })}</div></div>
       </div>
       <div className="row gap4 mt16 wrap">

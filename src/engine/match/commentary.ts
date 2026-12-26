@@ -1,6 +1,6 @@
 import { RNG } from '../rng';
 
-type Ctx = { p?: string; a?: string; team?: string; opp?: string; gk?: string; d?: string; min?: number; score?: string };
+type Ctx = { p?: string; a?: string; team?: string; opp?: string; gk?: string; d?: string; min?: number; score?: string; venue?: string };
 
 const T: Record<string, string[]> = {
   kickoff: ['We are underway at {venue}!', 'The referee blows his whistle and we\'re off.', 'Kick-off! {team} get us started.'],
@@ -61,10 +61,12 @@ const T: Record<string, string[]> = {
   hitpost_goal: [],
 };
 
-export function say(rng: RNG, key: string, ctx: Ctx & { venue?: string }): string {
-  const arr = T[key] ?? [key];
-  let s = arr.length ? rng.pick(arr) : key;
-  const map: Record<string, string | number | undefined> = { p: ctx.p, a: ctx.a, team: ctx.team, opp: ctx.opp, gk: ctx.gk, d: ctx.d, min: ctx.min, score: ctx.score, venue: ctx.venue };
-  for (const k of Object.keys(map)) s = s.split(`{${k}}`).join(String(map[k] ?? ''));
+/** Each line split into alternating literal text and context keys */
+const LINES = new Map(Object.entries(T).map(([key, lines]) => [key, lines.map((l) => l.split(/\{(\w+)\}/))]));
+
+export function say(rng: RNG, key: string, ctx: Ctx): string {
+  const parts = rng.pick(LINES.get(key)!);
+  let s = parts[0];
+  for (let i = 1; i < parts.length; i += 2) s += (ctx[parts[i] as keyof Ctx] ?? '') + parts[i + 1];
   return s.replace(/\s+\./g, '.').replace(/\s{2,}/g, ' ').trim();
 }

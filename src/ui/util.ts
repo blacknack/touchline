@@ -4,7 +4,7 @@ import { nationFlag } from '../engine/data/nations';
 export { fmtMoney } from '../engine/finance';
 export { formatDay };
 
-export const age = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day, state.seasonYear);
+export const age = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day);
 export const flag = nationFlag;
 export const surname = (name: string) => { const parts = name.split(' '); return parts.length > 1 ? parts.slice(1).join(' ') : name; };
 export const shortName = (name: string) => { const parts = name.split(' '); if (parts.length <= 1) return name; return `${parts[0][0]}. ${parts.slice(1).join(' ')}`; };

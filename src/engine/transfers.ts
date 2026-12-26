@@ -1,17 +1,27 @@
 import { Club, GameState, Player, Pos, TransferOffer, ALL_POS } from './types';
 import { RNG, hashString, clamp } from './rng';
-import { calcValue, calcWage, ageOn, seasonLabel } from './attributes';
+import { calcWage, ageOn, seasonLabel } from './attributes';
 import { addNews } from './season';
 
-export const ageOf = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day, state.seasonYear);
+export const ageOf = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day);
+
+/** How many squad members are rated above the player (ties go to whoever is listed first) */
+function squadRank(state: GameState, club: Club, p: Player): number {
+  let rank = 0, seen = false;
+  for (const id of club.players) {
+    if (id === p.id) { seen = true; continue; }
+    const ovr = state.players[id]?.ovr ?? 0;
+    if (ovr > p.ovr || (ovr === p.ovr && !seen)) rank++;
+  }
+  return rank;
+}
 
 /** What the owning club wants for a player (€) */
 export function askingPrice(state: GameState, p: Player): number {
   if (p.clubId === null) return 0;
   const club = state.clubs[p.clubId];
   const age = ageOf(state, p);
-  const squad = club.players.map((id) => state.players[id]).filter(Boolean);
-  const rankIdx = squad.slice().sort((a, b) => b.ovr - a.ovr).findIndex((x) => x.id === p.id);
+  const rankIdx = squadRank(state, club, p);
   let mult = 1.25;
   if (rankIdx < 3) mult = 1.9; else if (rankIdx < 8) mult = 1.55; else if (rankIdx < 14) mult = 1.3;
   if (p.transferListed) mult = 0.85;
@@ -51,8 +61,6 @@ export function joinWillingness(state: GameState, p: Player, toClub: Club, wage:
   return clamp(w, 0, 1);
 }
 
-export function moveWindowOpen(state: GameState) { return state.transferWindowOpen; }
-
 let offerSeq = 0;
 export function makeOffer(state: GameState, playerId: number, toClubId: number, fee: number, wage: number, years: number, opts: { isUser?: boolean; loan?: boolean } = {}): TransferOffer {
   const p = state.players[playerId];
@@ -70,8 +78,7 @@ function sellerDecision(state: GameState, o: TransferOffer, rng: RNG): 'accept' 
   const ask = askingPrice(state, p);
   if (o.isLoan) {
     const age = ageOf(state, p);
-    const squad = state.clubs[o.fromClubId].players.map((id) => state.players[id]);
-    const rank = squad.slice().sort((a, b) => b.ovr - a.ovr).findIndex((x) => x.id === p.id);
+    const rank = squadRank(state, state.clubs[o.fromClubId], p);
     return rank >= 14 || (age <= 22 && rank >= 10) ? 'accept' : 'reject';
   }
   if (o.fee >= ask * 0.97) return 'accept';
@@ -204,6 +211,7 @@ export function weeklyTransfers(state: GameState) {
     for (const c of clubs) if (rng.chance(0.3)) aiRenew(state, c, rng);
     return;
   }
+  const everyone = Object.values(state.players);
   const buyers = rng.shuffle(clubs).slice(0, 45);
   let deals = 0;
   for (const buyer of buyers) {
@@ -213,22 +221,21 @@ export function weeklyTransfers(state: GameState) {
     if (!rng.chance(0.55)) continue;
     const need = needs[0];
     const budget = buyer.transferBudget;
+    const wages = buyer.players.reduce((s, id) => s + (state.players[id]?.wage ?? 0), 0);
     // candidates: players at other clubs (not user's unless we make an offer), free agents
     const cands: { p: Player; score: number; fee: number }[] = [];
-    for (const p of Object.values(state.players)) {
+    for (const p of everyone) {
+      if (p.ovr < need.targetOvr - 5 || p.ovr > need.targetOvr + 9) continue;
       if (p.clubId === buyer.id) continue;
       if (p.pos !== need.pos && !p.altPos.includes(need.pos)) continue;
       if (p.injury && p.injury.daysLeft > 60) continue;
       const age = ageOf(state, p);
       if (age > 33) continue;
-      const fee = p.clubId === null ? 0 : askingPrice(state, p);
-      if (fee > budget) continue;
-      if (p.ovr < need.targetOvr - 5 || p.ovr > need.targetOvr + 9) continue;
-      const wage = wageDemand(state, p, buyer);
-      const wages = buyer.players.reduce((s, id) => s + (state.players[id]?.wage ?? 0), 0);
-      if (wages + wage > buyer.wageBudget * 1.05) continue;
       const fromClub = p.clubId !== null ? state.clubs[p.clubId] : null;
       if (fromClub && fromClub.reputation > buyer.reputation + 12 && !p.transferListed) continue;
+      if (wages + wageDemand(state, p, buyer) > buyer.wageBudget * 1.05) continue;
+      const fee = askingPrice(state, p);
+      if (fee > budget) continue;
       let score = p.ovr + (p.pot - p.ovr) * (age <= 23 ? 0.5 : 0.1) - fee / 8e6 + rng.float(0, 6);
       if (p.transferListed) score += 4;
       if (p.clubId === state.manager.clubId) score -= 3;
@@ -270,8 +277,6 @@ function aiRenew(state: GameState, club: Club, rng: RNG) {
     if (p.ovr >= avg - 4 && age <= 32 && rng.chance(0.4)) { const d = contractDemand(state, p); p.wage = d.wage; p.contractEnd = state.seasonYear + 1 + d.years; }
   }
 }
-
-export function playerValueRefresh(state: GameState, p: Player) { p.value = calcValue(p.ovr, ageOf(state, p), p.pot, p.pos); }
 
 /** Search helper for the UI */
 export function searchPlayers(state: GameState, q: { text?: string; pos?: Pos | 'ANY'; minOvr?: number; maxAge?: number; maxValue?: number; listedOnly?: boolean; freeOnly?: boolean; nation?: string; excludeClub?: number }, limit = 200): Player[] {

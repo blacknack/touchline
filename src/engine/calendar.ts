@@ -37,7 +37,15 @@ export interface SeasonCalendar {
   busyDays: Set<number>; // days with international matches (no club football)
 }
 
+const calendars = new Map<number, SeasonCalendar>();
+/** The calendar for the season starting in `year` (shared: treat as read-only). */
 export function buildCalendar(year: number): SeasonCalendar {
+  let cal = calendars.get(year);
+  if (!cal) calendars.set(year, cal = makeCalendar(year));
+  return cal;
+}
+
+function makeCalendar(year: number): SeasonCalendar {
   const Y = year, Y1 = year + 1;
   const intlWeeks = [sat(Y, 9, 5), sat(Y, 10, 10), sat(Y, 11, 14), sat(Y1, 3, 27)].map((s) => s - 5); // Mondays
   const busy = new Set<number>();

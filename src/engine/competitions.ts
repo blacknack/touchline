@@ -11,55 +11,40 @@ export function sortStandings(rows: Standing[], clubs: Record<number, Club>): St
   return rows.slice().sort((a, b) => (b.pts - b.deduction) - (a.pts - a.deduction) || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf || clubs[a.clubId].name.localeCompare(clubs[b.clubId].name));
 }
 
+const fixtureLists = new WeakMap<GameState['fixtures'], Fixture[]>();
+/** All of the season's fixtures in creation order. Only `newFixture` may add to `state.fixtures`. */
+export function allFixtures(state: GameState): Fixture[] {
+  let list = fixtureLists.get(state.fixtures);
+  if (!list) fixtureLists.set(state.fixtures, list = Object.values(state.fixtures));
+  return list;
+}
+
 export function newFixture(state: GameState, partial: Omit<Fixture, 'id' | 'played' | 'result'>): Fixture {
   const f: Fixture = { id: state.nextId.fixture++, played: false, result: null, ...partial };
+  allFixtures(state).push(f);
   state.fixtures[f.id] = f;
   state.competitions[f.compId].seasonFixtures.push(f.id);
   return f;
 }
 
-/** Days on which a club already has a fixture (unplayed or played) */
-export function clubDays(state: GameState, clubId: number): Set<number> {
-  const s = new Set<number>();
-  for (const f of Object.values(state.fixtures)) if (f.homeId === clubId || f.awayId === clubId) s.add(f.day);
-  return s;
-}
-function clubBusyIndex(state: GameState): Map<number, Set<number>> {
-  const m = new Map<number, Set<number>>();
-  for (const f of Object.values(state.fixtures)) {
-    if (!m.has(f.homeId)) m.set(f.homeId, new Set()); if (!m.has(f.awayId)) m.set(f.awayId, new Set());
-    m.get(f.homeId)!.add(f.day); m.get(f.awayId)!.add(f.day);
-  }
-  return m;
-}
-const nearBusy = (days: Set<number> | undefined, d: number, gap: number) => { if (!days) return false; for (let x = d - gap; x <= d + gap; x++) if (days.has(x)) return true; return false; };
-
 /** Move league fixtures that clash with `day` for either club to the next free midweek. */
 export function resolveClashes(state: GameState, cal: SeasonCalendar, clubIds: number[], day: number) {
-  const idx = clubBusyIndex(state);
-  for (const f of Object.values(state.fixtures)) {
-    if (f.played) continue;
-    const comp = state.competitions[f.compId];
-    if (comp.type !== 'league') continue;
-    if (Math.abs(f.day - day) > 1) continue;
-    if (!clubIds.includes(f.homeId) && !clubIds.includes(f.awayId)) continue;
-    // postpone
-    const hd = idx.get(f.homeId), ad = idx.get(f.awayId);
-    hd?.delete(f.day); ad?.delete(f.day);
-    let d = day + 3;
-    const nation = comp.nation ?? 'ENG';
-    const wb = cal.winterBreak[nation];
-    for (let tries = 0; tries < 400; tries++, d++) {
-      const dow = dayOfWeek(d);
-      if (dow !== 2 && dow !== 3 && dow !== 4) continue;
-      if (cal.busyDays.has(d)) continue;
-      if (wb && d >= wb[0] && d <= wb[1]) continue;
-      if (d > cal.leagueEnd[f.compId] + 10) break;
-      if (nearBusy(hd, d, 2) || nearBusy(ad, d, 2)) continue;
-      break;
+  for (const leagueId of new Set(clubIds.map((id) => state.clubs[id].leagueId))) {
+    const comp = state.competitions[leagueId ?? ''];
+    if (!comp) continue;
+    const wb = cal.winterBreak[comp.nation!];
+    for (const fid of comp.seasonFixtures) {
+      const f = state.fixtures[fid];
+      if (f.played || Math.abs(f.day - day) > 1 || !(clubIds.includes(f.homeId) || clubIds.includes(f.awayId))) continue;
+      // postpone to the first Tue-Thu that leaves both clubs two clear days either side
+      const busy = allFixtures(state).filter((x) => x !== f && (x.homeId === f.homeId || x.awayId === f.homeId || x.homeId === f.awayId || x.awayId === f.awayId)).map((x) => x.day);
+      let d = day + 3;
+      for (; d <= cal.leagueEnd[comp.id] + 10; d++) {
+        const dow = dayOfWeek(d);
+        if (dow >= 2 && dow <= 4 && !cal.busyDays.has(d) && !(d >= wb[0] && d <= wb[1]) && !busy.some((x) => Math.abs(x - d) <= 2)) break;
+      }
+      f.day = d;
     }
-    f.day = d;
-    hd?.add(d); ad?.add(d);
   }
 }
 

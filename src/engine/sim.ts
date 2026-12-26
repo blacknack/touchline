@@ -1,8 +1,8 @@
 import { Club, Fixture, GameState, MatchResult, Player, SeasonStats, emptyStats, Lineup, Tactic } from './types';
 import { RNG, hashString, clamp } from './rng';
-import { MatchSim, MatchOptions } from './match/engine';
-import { pickLineup, repairLineup, aiTactic, squadStrength, isAvailable } from './tactics';
-import { applyLeagueResult, advanceCup, advanceEuro, leaguePhaseComplete, drawEuroKnockoutPlayoff, leagueOrder } from './competitions';
+import { KEY_EVENTS, MatchSim, MatchOptions } from './match/engine';
+import { pickLineup, repairLineup, aiTactic, squadStrength } from './tactics';
+import { allFixtures, applyLeagueResult, advanceCup, advanceEuro, leaguePhaseComplete, drawEuroKnockoutPlayoff, leagueOrder } from './competitions';
 import { calendarFor, addNews, startSeason, endSeason, expectationRank } from './season';
 import { formatDay, seasonLabel, calcValue, ageOn } from './attributes';
 import { weeklyTransfers, processOffersAI, expireOffers } from './transfers';
@@ -54,6 +54,7 @@ function rotationFor(state: GameState, club: Club, f: Fixture): number {
 export function simulateAIFixture(state: GameState, f: Fixture): MatchResult {
   const home = state.clubs[f.homeId], away = state.clubs[f.awayId];
   const opts = buildMatchOptions(state, f, null);
+  opts.keyEventsOnly = home.id !== state.manager.clubId && away.id !== state.manager.clubId;
   const sim = new MatchSim(state.players, home, away, f, opts);
   const r = sim.runAll();
   applyResult(state, f, r);
@@ -72,8 +73,6 @@ function injuryFromEvent(rng: RNG): { type: string; days: number } {
   return { type: rng.pick(['ACL rupture', 'Achilles tendon rupture', 'broken leg']), days: rng.int(180, 290) };
 }
 
-const KEY_EVENTS = new Set(['goal', 'pen_goal', 'pen_miss', 'pen_saved', 'own_goal', 'yellow', 'second_yellow', 'red', 'injury', 'sub', 'penalty_awarded', 'var_overturn', 'shootout_goal', 'shootout_miss', 'et_start', 'halftime', 'fulltime']);
-
 export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
   f.played = true; f.result = r;
   const comp = state.competitions[f.compId];
@@ -85,10 +84,14 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
   const sides: ['H' | 'A', Club, number, number][] = [['H', home, r.hg, r.ag], ['A', away, r.ag, r.hg]];
   for (const [side, club, gf, ga] of sides) {
     const lineup = r.lineups[side];
-    const played = Object.keys(r.minutes).map(Number).filter((id) => club.players.includes(id) && r.minutes[id] > 0);
-    for (const id of played) {
-      const p = state.players[id]; if (!p) continue;
-      const mins = r.minutes[id];
+    for (const id of club.players) {
+      const p = state.players[id];
+      const mins = r.minutes[id] ?? 0;
+      if (mins <= 0) {
+        // left out: morale drifts
+        if (!p.injury && p.ovr >= 70 && rng.chance(0.35)) p.morale = clamp(p.morale - 1, 5, 100);
+        continue;
+      }
       for (const key of [f.compId, 'ALL']) {
         const s = statsFor(p, key);
         s.apps++; if (lineup.includes(id)) s.starts++; s.minutes += mins;
@@ -103,11 +106,6 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
       // morale from result
       const won = gf > ga, drew = gf === ga;
       p.morale = clamp(p.morale + (won ? 5 : drew ? 1 : -4) + ((r.ratings[id] ?? 6) - 6.6) * 2, 5, 100);
-    }
-    // non-playing squad members: morale drift for not playing
-    for (const id of club.players) {
-      const p = state.players[id]; if (!p || played.includes(id)) continue;
-      if (!p.injury && p.ovr >= 70 && rng.chance(0.35)) p.morale = clamp(p.morale - 1, 5, 100);
     }
     // events: goals, assists, cards, injuries
     for (const ev of fullEvents) {
@@ -133,11 +131,8 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
         } break;
       }
     }
-    // suspensions tick for players who sat out this comp
-    for (const id of club.players) {
-      const p = state.players[id]; if (!p) continue;
-      if ((p.suspension[f.compId] ?? 0) > 0 && !played.includes(id)) p.suspension[f.compId]--;
-    }
+    // whoever sat this one out has served a match of any ban
+    for (const id of club.players) { const { suspension } = state.players[id]; if (suspension[f.compId] > 0 && !(r.minutes[id] > 0)) suspension[f.compId]--; }
     // fan happiness / board
     const diff = gf - ga;
     club.fanHappiness = clamp(club.fanHappiness + (diff > 0 ? 2 : diff < 0 ? -2 : 0) + (diff >= 3 ? 1 : 0), 0, 100);
@@ -207,15 +202,16 @@ function announceDraw(state: GameState, comp: { id: string; name: string; stages
 
 // ───────────────────────── daily loop ─────────────────────────
 export function fixturesOn(state: GameState, day: number): Fixture[] {
-  return Object.values(state.fixtures).filter((f) => f.day === day && !f.played);
+  return allFixtures(state).filter((f) => f.day === day && !f.played);
 }
 export function userFixtureOn(state: GameState, day: number): Fixture | undefined {
   if (state.manager.unemployed) return undefined;
   return fixturesOn(state, day).find((f) => f.homeId === state.manager.clubId || f.awayId === state.manager.clubId);
 }
 export function nextUserFixture(state: GameState): Fixture | undefined {
-  const mine = Object.values(state.fixtures).filter((f) => !f.played && (f.homeId === state.manager.clubId || f.awayId === state.manager.clubId)).sort((a, b) => a.day - b.day);
-  return mine[0];
+  let next: Fixture | undefined;
+  for (const f of allFixtures(state)) if (!f.played && (f.homeId === state.manager.clubId || f.awayId === state.manager.clubId) && !(next && next.day <= f.day)) next = f;
+  return next;
 }
 
 export type StopReason = 'match' | 'inbox' | 'season' | 'sacked' | 'offer' | null;
@@ -284,7 +280,7 @@ function leagueRoundUp(state: GameState) {
   const club = state.clubs[state.manager.clubId];
   const league = state.competitions[club.leagueId ?? ''];
   if (!league || league.type !== 'league') return;
-  const today = Object.values(state.fixtures).filter((f) => f.compId === league.id && f.day === state.day && f.played);
+  const today = league.seasonFixtures.map((id) => state.fixtures[id]).filter((f) => f.day === state.day && f.played);
   if (!today.length) return;
   const stage = today[0].stage;
   const round = league.seasonFixtures.map((id) => state.fixtures[id]).filter((f) => f.stage === stage);
@@ -301,6 +297,9 @@ function leagueRoundUp(state: GameState) {
 
 function dailyPlayerUpdate(state: GameState) {
   const rng = new RNG(hashString(`${state.seed}-daily-${state.day}`));
+  // training load and what the mood drifts towards, per club
+  const clubs: { recovery: number; injuryP: number; mood: number }[] = [];
+  for (const c of Object.values(state.clubs)) clubs[c.id] = { recovery: c.training === 'rest' ? 1.4 : 1, injuryP: 0.0005 * (c.training === 'physical' ? 1.4 : 1), mood: 60 + (c.fanHappiness - 50) * 0.3 };
   for (const p of Object.values(state.players)) {
     if (p.clubId === null) continue;
     if (p.injury) {
@@ -309,19 +308,17 @@ function dailyPlayerUpdate(state: GameState) {
       p.condition = clamp(p.condition + 4, 0, 100);
       continue;
     }
-    const club = state.clubs[p.clubId];
-    const rest = club?.training === 'rest' ? 1.4 : 1;
-    p.condition = clamp(p.condition + (8 + p.attrs.stamina * 0.25) * rest, 0, 100);
+    const club = clubs[p.clubId];
+    if (p.condition < 100) p.condition = clamp(p.condition + (8 + p.attrs.stamina * 0.25) * club.recovery, 0, 100);
     p.sharpness = clamp(p.sharpness - 0.6, 0, 100);
     // training injuries
-    if (rng.chance(0.0005 * (club?.training === 'physical' ? 1.4 : 1))) {
+    if (rng.chance(club.injuryP)) {
       const days = rng.int(3, 25);
       p.injury = { type: rng.pick(['training knock', 'muscle strain', 'ankle sprain', 'back spasm']), daysLeft: days, totalDays: days };
       if (p.clubId === state.manager.clubId) addNews(state, { category: 'injury', title: `${p.name} injured in training`, body: `${p.name} will be out for around ${days} days with a ${p.injury.type}.`, playerId: p.id, important: days >= 14 });
     }
     // morale drift toward baseline
-    const base = 60 + (club ? (club.fanHappiness - 50) * 0.3 : 0);
-    p.morale = clamp(p.morale + (base - p.morale) * 0.02, 5, 100);
+    p.morale = clamp(p.morale + (club.mood - p.morale) * 0.02, 5, 100);
     if (p.unhappy > 0) p.unhappy = Math.max(0, p.unhappy - 0.3);
   }
 }
@@ -398,7 +395,7 @@ export function seasonRollover(state: GameState) {
   state.seasonYear++;
   state.day = calendarFor(state).seasonStart;
   // refresh values with new ages
-  for (const p of Object.values(state.players)) { const age = ageOn(p.born, p.bornDay, state.day, state.seasonYear); p.value = calcValue(p.ovr, age, p.pot, p.pos); }
+  for (const p of Object.values(state.players)) { const age = ageOn(p.born, p.bornDay, state.day); p.value = calcValue(p.ovr, age, p.pot, p.pos); }
   startSeason(state);
   const c2 = state.clubs[state.manager.clubId];
   c2.boardConfidence = clamp(c2.boardConfidence, 35, 100);
@@ -411,7 +408,7 @@ function buildSeasonReview(state: GameState, label: string) {
   if (!league || league.type !== 'league') { state.seasonReview = null; return; }
   const order = leagueOrder(league, state.clubs);
   const table = order.map((id) => { const r = league.standings!.find((s) => s.clubId === id)!; return { clubId: id, p: r.p, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, pts: r.pts - r.deduction }; });
-  const mine = Object.values(state.fixtures).filter((f) => f.played && (f.homeId === club.id || f.awayId === club.id));
+  const mine = allFixtures(state).filter((f) => f.played && (f.homeId === club.id || f.awayId === club.id));
   const record = { w: 0, d: 0, l: 0, gf: 0, ga: 0, apps: mine.length };
   for (const f of mine) { const home = f.homeId === club.id; const gf = home ? f.result!.hg : f.result!.ag, ga = home ? f.result!.ag : f.result!.hg; record.gf += gf; record.ga += ga; if (gf > ga) record.w++; else if (gf === ga) record.d++; else record.l++; }
   const honours = Object.values(state.competitions).filter((c) => c.winnerId === club.id).map((c) => c.name);
@@ -462,4 +459,3 @@ function endOfSeasonAwards(state: GameState) {
   if (mineAwards.length) addNews(state, { category: 'award', title: 'End of season awards', body: mineAwards.map((a) => `${a.name}: ${state.players[a.playerId]?.name} (${a.detail})`).join('. '), important: true });
 }
 
-export function isPlayerAvailable(p: Player, compId: string) { return isAvailable(p, compId); }

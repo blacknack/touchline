@@ -1,13 +1,14 @@
 import { AttrKey, GameState, Player, Pos, ALL_POS } from './types';
 import { RNG, hashString, clamp } from './rng';
-import { ATTR_KEYS, POS_WEIGHTS, calcOverall, calcValue, calcWage, ageOn } from './attributes';
+import { ATTR_KEYS, GK_KEYS, POS_WEIGHTS, attrsChanged, calcOverall, calcValue, calcWage, ageOn } from './attributes';
 import { generatePlayer } from './world';
 import { addNews } from './season';
 import { contractDemand } from './transfers';
 
 const PHYS: AttrKey[] = ['pace', 'acceleration', 'stamina', 'agility', 'jumping', 'balance', 'strength'];
 const MENTAL: AttrKey[] = ['positioning', 'vision', 'composure', 'decisions', 'anticipation', 'leadership', 'workRate'];
-const GK_KEYS: AttrKey[] = ['reflexes', 'handling', 'kicking', 'aerialReach', 'oneOnOnes', 'command'];
+const GK_GROWTH = ATTR_KEYS.filter((k) => GK_KEYS.includes(k) || (POS_WEIGHTS.GK[k] ?? 0) > 0.3);
+const OUTFIELD_GROWTH = ATTR_KEYS.filter((k) => !GK_KEYS.includes(k));
 
 function focusKeys(focus: string): AttrKey[] {
   switch (focus) {
@@ -23,7 +24,7 @@ function focusKeys(focus: string): AttrKey[] {
 
 /** Monthly growth/decline tick */
 export function developPlayer(state: GameState, p: Player, rng: RNG, months = 1) {
-  const age = ageOn(p.born, p.bornDay, state.day, state.seasonYear);
+  const age = ageOn(p.born, p.bornDay, state.day);
   const club = p.clubId !== null ? state.clubs[p.clubId] : null;
   const apps = p.stats['ALL']?.apps ?? 0;
   const seasonProgress = clamp((state.day - (state.seasonYear - 2026) * 365) / 300, 0.1, 1);
@@ -35,9 +36,8 @@ export function developPlayer(state: GameState, p: Player, rng: RNG, months = 1)
   if (rate < 0 && age < 33) rate *= 0.6 + 0.4 * (1 - playingTime);
   rate *= months;
   const focus = club ? focusKeys(club.training) : [];
-  const w = POS_WEIGHTS[p.pos];
   // apply to attributes stochastically
-  const keys = p.pos === 'GK' ? ATTR_KEYS.filter((k) => GK_KEYS.includes(k) || (w[k] ?? 0) > 0.3) : ATTR_KEYS.filter((k) => !GK_KEYS.includes(k));
+  const keys = p.pos === 'GK' ? GK_GROWTH : OUTFIELD_GROWTH;
   const nChanges = Math.max(1, Math.round(Math.abs(rate) * 6 + rng.float(0, 1.5)));
   for (let i = 0; i < nChanges; i++) {
     let k = rng.pick(keys);
@@ -51,6 +51,7 @@ export function developPlayer(state: GameState, p: Player, rng: RNG, months = 1)
   const newOvr = calcOverall(p.attrs, p.pos);
   if (newOvr > p.pot + 1 && age <= 27) p.pot = newOvr; // late bloomer
   p.ovr = newOvr;
+  attrsChanged(p);
   p.value = calcValue(p.ovr, age, p.pot, p.pos);
 }
 

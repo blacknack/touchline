@@ -1,5 +1,5 @@
-import { Club, Lineup, Player, Pos, Tactic } from './types';
-import { ovrAtPosition } from './attributes';
+import { ALL_POS, Club, Lineup, Player, Pos, Tactic } from './types';
+import { POS_INDEX, ovrAtPosition, positionRatings } from './attributes';
 
 export interface FormationSlot {
   pos: Pos;
@@ -95,20 +95,9 @@ export function emptyLineup(): Lineup {
   return { starters: Array(11).fill(null), bench: Array(9).fill(null), captain: null, penaltyTaker: null, freeKickTaker: null, cornerTaker: null };
 }
 
-/** Effective match-day ability for a player at a given slot position, including condition/morale/sharpness. */
-export function matchAbility(p: Player, pos: Pos): number {
-  const base = ovrAtPosition(p, pos);
-  const cond = 0.85 + 0.15 * (p.condition / 100);
-  const sharp = 0.92 + 0.08 * (p.sharpness / 100);
-  const morale = 0.96 + 0.08 * (p.morale / 100);
-  return base * cond * sharp * morale;
-}
-/** Ability at kick-off, before in-match fatigue (condition is modelled by the engine's fatigue) */
+/** Ability at kick-off: overall in the position, scaled by sharpness and morale. Fatigue is modelled by the engine. */
 export function kickoffAbility(p: Player, pos: Pos): number {
-  const base = ovrAtPosition(p, pos);
-  const sharp = 0.92 + 0.08 * (p.sharpness / 100);
-  const morale = 0.96 + 0.08 * (p.morale / 100);
-  return base * sharp * morale;
+  return ovrAtPosition(p, pos) * (0.92 + 0.08 * (p.sharpness / 100)) * (0.96 + 0.08 * (p.morale / 100));
 }
 
 export function isAvailable(p: Player, compId: string): boolean {
@@ -117,86 +106,97 @@ export function isAvailable(p: Player, compId: string): boolean {
   return true;
 }
 
-/** AI picks a lineup for a club: best available XI for its formation, sensible bench. */
-export function pickLineup(club: Club, players: Record<number, Player>, compId: string, opts: { rotate?: number; formation?: string } = {}): Lineup {
-  const formation = opts.formation ?? club.tactic.formation;
-  const slots = FORMATIONS[formation] ?? FORMATIONS['4-3-3'];
-  const squad = club.players.map((id) => players[id]).filter((p) => p && isAvailable(p, compId));
-  const used = new Set<number>();
-  const starters: (number | null)[] = Array(11).fill(null);
-  const rotate = opts.rotate ?? 0; // 0..1 how much to prefer fresh players
+function availableSquad(club: Club, players: Record<number, Player>, compId: string): Player[] {
+  const squad: Player[] = [];
+  for (const id of club.players) { const p = players[id]; if (p && isAvailable(p, compId)) squad.push(p); }
+  return squad;
+}
 
-  // Greedy: fill slots in order of scarcity (GK first, then each slot picks best remaining)
-  const order = slots.map((s, i) => ({ s, i })).sort((a, b) => (a.s.pos === 'GK' ? -1 : b.s.pos === 'GK' ? 1 : 0));
-  for (const { s, i } of order) {
-    let best: Player | null = null;
-    let bestScore = -1;
-    for (const p of squad) {
-      if (used.has(p.id)) continue;
-      if (s.pos === 'GK' && p.pos !== 'GK') continue;
-      if (s.pos !== 'GK' && p.pos === 'GK') continue;
-      let score = matchAbility(p, s.pos);
-      if (rotate > 0) score *= 1 - rotate * (1 - p.condition / 100) * 1.5;
-      if (score > bestScore) { best = p; bestScore = score; }
-    }
-    if (best) { starters[i] = best.id; used.add(best.id); }
+const FORMATION_POSITIONS = Object.fromEntries(Object.entries(FORMATIONS).map(([name, slots]) => [name, slots.map((s) => POS_INDEX[s.pos])]));
+const positionsOf = (formation: string) => FORMATION_POSITIONS[formation] ?? FORMATION_POSITIONS['4-3-3'];
+const POSITIONS = ALL_POS.length;
+
+/**
+ * Match-day score (condition, sharpness and morale included) of each squad member at each position, as a flat
+ * [player × position] table. Goalkeepers only go in goal and nobody else does. `rotate` (0..1) is how much to prefer
+ * fresh players.
+ */
+function scoreSquad(squad: Player[], rotate = 0): Float64Array {
+  const scores = new Float64Array(squad.length * POSITIONS).fill(-1);
+  for (let i = 0; i < squad.length; i++) {
+    const p = squad[i], ratings = positionRatings(p);
+    const cond = 0.85 + 0.15 * (p.condition / 100), sharp = 0.92 + 0.08 * (p.sharpness / 100), morale = 0.96 + 0.08 * (p.morale / 100);
+    const fresh = rotate > 0 ? 1 - rotate * (1 - p.condition / 100) * 1.5 : 1;
+    const gk = p.pos === 'GK';
+    for (let pos = gk ? 0 : 1; pos < (gk ? 1 : POSITIONS); pos++) scores[i * POSITIONS + pos] = ratings[pos] * cond * sharp * morale * fresh;
   }
-  // Bench: 1 GK + best remaining by ovr with position diversity
-  const bench: (number | null)[] = [];
-  const gk = squad.filter((p) => !used.has(p.id) && p.pos === 'GK').sort((a, b) => b.ovr - a.ovr)[0];
-  if (gk) { bench.push(gk.id); used.add(gk.id); }
-  const rest = squad.filter((p) => !used.has(p.id) && p.pos !== 'GK').sort((a, b) => b.ovr - a.ovr);
-  for (const p of rest) { if (bench.length >= 9) break; bench.push(p.id); used.add(p.id); }
+  return scores;
+}
+
+/** Fill the slots in order, each with the best remaining player. Returns squad indices, -1 where nobody fits. */
+function selectXI(scores: Float64Array, positions: number[]): number[] {
+  const picks: number[] = [];
+  for (const pos of positions) {
+    let best = -1, bestScore = -1;
+    for (let i = 0, k = pos; k < scores.length; i++, k += POSITIONS) if (scores[k] > bestScore && !picks.includes(i)) { best = i; bestScore = scores[k]; }
+    picks.push(best);
+  }
+  return picks;
+}
+
+/** First player with the highest key, or null for an empty list. */
+function bestBy(list: Player[], key: (p: Player) => number): Player | null {
+  let best: Player | null = null, bestKey = -Infinity;
+  for (const p of list) { const k = key(p); if (k > bestKey) { best = p; bestKey = k; } }
+  return best;
+}
+const penaltySkill = (p: Player) => p.attrs.penalties + p.attrs.composure;
+const freeKickSkill = (p: Player) => p.attrs.freeKicks;
+const cornerSkill = (p: Player) => p.attrs.corners + p.attrs.crossing;
+
+/** AI picks a lineup for a club: best available XI for its formation, sensible bench. */
+export function pickLineup(club: Club, players: Record<number, Player>, compId: string, opts: { rotate?: number } = {}): Lineup {
+  const squad = availableSquad(club, players, compId);
+  const picks = selectXI(scoreSquad(squad, opts.rotate), positionsOf(club.tactic.formation));
+  // Bench: best spare goalkeeper + best remaining by ovr
+  const rest = squad.filter((_, i) => !picks.includes(i)).sort((a, b) => b.ovr - a.ovr);
+  const gk = rest.find((p) => p.pos === 'GK');
+  const bench: (number | null)[] = gk ? [gk.id] : [];
+  for (const p of rest) { if (bench.length >= 9) break; if (p.pos !== 'GK') bench.push(p.id); }
   while (bench.length < 9) bench.push(null);
 
-  const xi = starters.filter((x): x is number => x !== null).map((id) => players[id]);
-  const captain = xi.length ? xi.slice().sort((a, b) => (b.attrs.leadership * 2 + (2026 - b.born)) - (a.attrs.leadership * 2 + (2026 - a.born)))[0].id : null;
-  const pen = xi.length ? xi.slice().sort((a, b) => b.attrs.penalties + b.attrs.composure - a.attrs.penalties - a.attrs.composure)[0].id : null;
-  const fk = xi.length ? xi.slice().sort((a, b) => b.attrs.freeKicks - a.attrs.freeKicks)[0].id : null;
-  const ck = xi.length ? xi.slice().sort((a, b) => b.attrs.corners + b.attrs.crossing - a.attrs.corners - a.attrs.crossing)[0].id : null;
-  return { starters, bench, captain, penaltyTaker: pen, freeKickTaker: fk, cornerTaker: ck };
+  const xi = picks.filter((i) => i >= 0).map((i) => squad[i]);
+  return {
+    starters: picks.map((i) => squad[i]?.id ?? null), bench,
+    captain: bestBy(xi, (p) => p.attrs.leadership * 2 - p.born)?.id ?? null,
+    penaltyTaker: bestBy(xi, penaltySkill)?.id ?? null, freeKickTaker: bestBy(xi, freeKickSkill)?.id ?? null, cornerTaker: bestBy(xi, cornerSkill)?.id ?? null,
+  };
 }
 
 /** Validate/repair a user lineup: fill nulls / unavailable players with AI picks. */
 export function repairLineup(club: Club, players: Record<number, Player>, compId: string): Lineup {
-  const slots = FORMATIONS[club.tactic.formation] ?? FORMATIONS['4-3-3'];
+  const positions = positionsOf(club.tactic.formation);
   const lu = club.lineup;
-  const starters = lu.starters.slice(0, 11);
-  while (starters.length < 11) starters.push(null);
-  const bench = lu.bench.slice(0, 9);
-  while (bench.length < 9) bench.push(null);
-  const inSquad = new Set(club.players);
-  const used = new Set<number>();
-  const ok = (id: number | null) => id !== null && inSquad.has(id) && players[id] && isAvailable(players[id], compId) && !used.has(id);
-  for (let i = 0; i < 11; i++) { if (ok(starters[i])) used.add(starters[i]!); else starters[i] = null; }
-  for (let i = 0; i < 9; i++) { if (ok(bench[i])) used.add(bench[i]!); else bench[i] = null; }
-  const avail = club.players.map((id) => players[id]).filter((p) => p && isAvailable(p, compId) && !used.has(p.id));
-  for (let i = 0; i < 11; i++) {
-    if (starters[i] !== null) continue;
-    const s = slots[i];
-    let best: Player | null = null, bs = -1;
-    for (const p of avail) {
-      if (used.has(p.id)) continue;
-      if ((s.pos === 'GK') !== (p.pos === 'GK')) continue;
-      const sc = matchAbility(p, s.pos);
-      if (sc > bs) { bs = sc; best = p; }
-    }
-    if (best) { starters[i] = best.id; used.add(best.id); }
-  }
+  const squad = availableSquad(club, players, compId);
+  const free = new Set(squad.map((p) => p.id));
+  const keep = (ids: (number | null)[], n: number) => Array.from({ length: n }, (_, i) => { const id = ids[i] ?? null; return id !== null && free.delete(id) ? id : null; });
+  const starters = keep(lu.starters, 11), bench = keep(lu.bench, 9);
+  // starters: best spare player for each open slot
+  const spare = squad.filter((p) => free.has(p.id));
+  const open = starters.flatMap((id, i) => (id === null ? [i] : []));
+  selectXI(scoreSquad(spare), open.map((i) => positions[i])).forEach((s, k) => { if (s >= 0) { starters[open[k]] = spare[s].id; free.delete(spare[s].id); } });
+  // bench: a goalkeeper first if there is none, then the best of the rest
   for (let i = 0; i < 9; i++) {
     if (bench[i] !== null) continue;
     const needGk = i === 0 && !bench.some((id) => id !== null && players[id]?.pos === 'GK');
-    const cands = avail.filter((p) => !used.has(p.id) && (needGk ? p.pos === 'GK' : true)).sort((a, b) => b.ovr - a.ovr);
-    if (cands.length) { bench[i] = cands[0].id; used.add(cands[0].id); }
+    const p = bestBy(spare.filter((x) => free.has(x.id) && (!needGk || x.pos === 'GK')), (x) => x.ovr);
+    if (p) { bench[i] = p.id; free.delete(p.id); }
   }
   const xi = starters.filter((x): x is number => x !== null).map((id) => players[id]);
-  const pickBest = (key: (p: Player) => number) => (xi.length ? xi.slice().sort((a, b) => key(b) - key(a))[0].id : null);
+  const role = (id: number | null, skill: (p: Player) => number) => (id !== null && starters.includes(id) ? id : bestBy(xi, skill)?.id ?? null);
   return {
-    starters, bench,
-    captain: lu.captain !== null && starters.includes(lu.captain) ? lu.captain : pickBest((p) => p.attrs.leadership),
-    penaltyTaker: lu.penaltyTaker !== null && starters.includes(lu.penaltyTaker) ? lu.penaltyTaker : pickBest((p) => p.attrs.penalties + p.attrs.composure),
-    freeKickTaker: lu.freeKickTaker !== null && starters.includes(lu.freeKickTaker) ? lu.freeKickTaker : pickBest((p) => p.attrs.freeKicks),
-    cornerTaker: lu.cornerTaker !== null && starters.includes(lu.cornerTaker) ? lu.cornerTaker : pickBest((p) => p.attrs.corners + p.attrs.crossing),
+    starters, bench, captain: role(lu.captain, (p) => p.attrs.leadership), penaltyTaker: role(lu.penaltyTaker, penaltySkill),
+    freeKickTaker: role(lu.freeKickTaker, freeKickSkill), cornerTaker: role(lu.cornerTaker, cornerSkill),
   };
 }
 
@@ -213,24 +213,26 @@ export function aiTactic(club: Club, players: Record<number, Player>, strengthDi
   return t;
 }
 
-/** Squad strength = mean matchAbility of the best XI (formation-aware) */
-export function squadStrength(club: Club, players: Record<number, Player>, compId = 'ALL'): number {
-  const lu = pickLineup(club, players, compId);
-  const slots = FORMATIONS[club.tactic.formation] ?? FORMATIONS['4-3-3'];
+/** Mean overall (in position) of the best XI for a formation */
+function xiStrength(squad: Player[], scores: Float64Array, formation: string, empty: number): number {
+  const positions = positionsOf(formation);
   let sum = 0, n = 0;
-  lu.starters.forEach((id, i) => { if (id !== null && players[id]) { sum += ovrAtPosition(players[id], slots[i].pos); n++; } });
-  return n ? sum / n : 40;
+  selectXI(scores, positions).forEach((s, i) => { if (s >= 0) { sum += positionRatings(squad[s])[positions[i]]; n++; } });
+  return n ? sum / n : empty;
+}
+
+export function squadStrength(club: Club, players: Record<number, Player>): number {
+  const squad = availableSquad(club, players, 'ALL');
+  return xiStrength(squad, scoreSquad(squad), club.tactic.formation, 40);
 }
 
 /** Choose the formation that gets the most out of the squad. */
-export function bestFormation(club: Club, players: Record<number, Player>, compId = 'ALL'): string {
+export function bestFormation(club: Club, players: Record<number, Player>): string {
+  const squad = availableSquad(club, players, 'ALL');
+  const scores = scoreSquad(squad);
   let best = club.tactic.formation, bestV = -1;
   for (const f of FORMATION_NAMES) {
-    const lu = pickLineup(club, players, compId, { formation: f });
-    const slots = FORMATIONS[f];
-    let sum = 0, n = 0;
-    lu.starters.forEach((id, i) => { if (id !== null && players[id]) { sum += ovrAtPosition(players[id], slots[i].pos); n++; } });
-    const v = n ? sum / n : 0;
+    const v = xiStrength(squad, scores, f, 0);
     if (v > bestV + 0.15) { bestV = v; best = f; }
   }
   return best;

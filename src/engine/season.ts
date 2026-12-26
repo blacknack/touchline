@@ -1,5 +1,5 @@
-import { Club, Competition, GameState, NewsItem, Player, Pos } from './types';
-import { RNG, hashString, clamp } from './rng';
+import { Club, GameState, NewsItem, Pos } from './types';
+import { RNG, hashString } from './rng';
 import { buildCalendar, SeasonCalendar } from './calendar';
 import { createLeague, createCup, createEuroLeaguePhase, drawCupStage, CupStageDef, leagueOrder } from './competitions';
 import { LAST_SEASON_ORDER, LAST_SEASON_CUPS, LAST_SEASON_EURO, LAST_SEASON_OTHER } from './data/season2026';
@@ -316,18 +316,6 @@ export function endSeason(state: GameState) {
 export function expectationRank(exp: string): number {
   return exp === 'title' ? 1 : exp === 'top4' ? 4 : exp === 'europe' ? 7 : exp === 'midtable' ? 12 : 17;
 }
-
-export function clubStrengthLabel(state: GameState, club: Club): string {
-  const order = state.lastSeasonTables[club.leagueId ?? ''] ?? [];
-  const pos = order.indexOf(club.id);
-  return pos >= 0 ? `${pos + 1}${['st', 'nd', 'rd'][pos] ?? 'th'} last season` : 'newly promoted';
-}
-
-export function clubPlayers(state: GameState, club: Club): Player[] { return club.players.map((id) => state.players[id]).filter(Boolean); }
-export function activeCompetitionsOf(state: GameState, clubId: number): Competition[] {
-  return Object.values(state.competitions).filter((c) => c.teams.includes(clubId));
-}
-export const clampNum = clamp;
 
 /** Promoted clubs strengthen for the top flight: existing generated players improve and a few new signings arrive. */
 export function boostPromotedSquad(state: GameState, club: Club, rng: RNG) {
