@@ -6,6 +6,7 @@ import { applyLeagueResult, emptyStanding, roundRobin } from '../src/engine/comp
 import { shootoutOver } from '../src/engine/match/engine';
 import { RNG } from '../src/engine/rng';
 import { swissTemplate } from '../src/engine/swiss';
+import { buildWorld } from '../src/engine/world';
 
 // The Gregorian calendar repeats exactly every 400 years, so these are all the seasons there are.
 const EVERY_YEAR = Array.from({ length: 400 }, (_, i) => 2026 + i);
@@ -42,6 +43,20 @@ test('every league gets a day for every round, in season, two days apart and off
   }
 });
 
+test('every second division fits its season too, clear of European nights', () => {
+  // a relegated cup winner plays in Europe; domestic cup ties are moved around when drawn, European ones are not
+  const clubs = Object.values(buildWorld(1, 0).clubs);
+  for (const year of EVERY_YEAR) {
+    const cal = buildCalendar(year), europe = [cal.uefaSuperCup, ...(['ucl', 'uel', 'uecl'] as const).flatMap((k) => euroDays(cal, k))];
+    for (const nation of Object.keys(NATIONS)) {
+      const n = clubs.filter((c) => c.leagueId === `${nation}2`).length, rounds = 2 * (n - 1 + (n % 2));
+      const days = leagueDays(cal, `${nation}2`, nation, rounds);
+      assert.equal(days.length, rounds, `${year} ${nation}2`);
+      days.forEach((d, i) => assert.ok(d >= cal.seasonStart && d <= cal.leagueEnd[`${nation}2`] && !cal.busyDays.has(d) && (i === 0 || d - days[i - 1] > 1) && europe.every((e) => Math.abs(e - d) > 1), `${year} ${nation}2 ${d}`));
+    }
+  }
+});
+
 test('cup and European rounds are in order, in season and off international breaks, in any season', () => {
   for (const year of EVERY_YEAR) {
     const cal = buildCalendar(year);
@@ -53,12 +68,12 @@ test('cup and European rounds are in order, in season and off international brea
 
 test('round robin: every pair meets once at each ground and everyone plays once a round', () => {
   // the RNG only relabels teams and reorders rounds within each half, neither of which affects these properties, so one draw per size covers them all
-  for (let n = 2; n <= 40; n += 2) {
+  for (let n = 2; n <= 40; n++) {
     const rounds = roundRobin(Array.from({ length: n }, (_, i) => i), new RNG(n));
-    assert.equal(rounds.length, 2 * (n - 1));
-    for (const r of rounds) assert.equal(new Set(r.flat()).size, n);
+    assert.equal(rounds.length, 2 * (n - 1 + (n % 2))); // an odd number of clubs takes turns sitting out
+    for (const r of rounds) assert.equal(new Set(r.flat()).size, n - (n % 2));
     assert.equal(new Set(rounds.flat().map(([h, a]) => h * n + a)).size, n * (n - 1));
-    for (const half of [rounds.slice(0, n - 1), rounds.slice(n - 1)]) assert.equal(new Set(half.flat().map(([h, a]) => Math.min(h, a) * n + Math.max(h, a))).size, n * (n - 1) / 2);
+    for (const half of [rounds.slice(0, rounds.length / 2), rounds.slice(rounds.length / 2)]) assert.equal(new Set(half.flat().map(([h, a]) => Math.min(h, a) * n + Math.max(h, a))).size, n * (n - 1) / 2);
   }
 });
 

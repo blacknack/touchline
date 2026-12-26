@@ -10,7 +10,7 @@ export function History() {
       <div className="col gap12">
         <Panel title="Manager career" tight>
           <table className="tbl"><thead><tr><th>Season</th><th>Club</th><th className="num">League</th><th>Honours</th></tr></thead>
-            <tbody>{state.manager.history.slice().reverse().map((h, i) => <tr key={i}><td>{h.season}</td><td><ClubName club={state.clubs[h.clubId]} /></td><td className="num">{h.leaguePos ?? '-'}</td><td className="small">{h.honours.join(', ') || '–'}</td></tr>)}</tbody></table>
+            <tbody>{state.manager.history.slice().reverse().map((h, i) => <tr key={i}><td>{h.season}</td><td><ClubName club={state.clubs[h.clubId]} />{h.sacked && <span className="tiny red"> sacked</span>}</td><td className="num">{h.leaguePos ?? '-'}</td><td className="small">{h.honours.join(', ') || '–'}</td></tr>)}</tbody></table>
           {state.manager.history.length === 0 && <div className="empty">Your first season is under way. Reputation: {Math.round(state.manager.reputation)}.</div>}
         </Panel>
         {seasons.map((s) => (

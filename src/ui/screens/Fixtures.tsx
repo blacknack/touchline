@@ -25,7 +25,7 @@ export function Fixtures() {
       </div>
       <div className="col gap12">
         <Panel title="Schedule" tight right={<span className="tiny muted">{w}W {d}D {l}L</span>}>
-          <div style={{ padding: '8px 12px' }} className="row gap4"><select value={clubId} onChange={(e) => setClubId(Number(e.target.value))}>{Object.values(state.clubs).filter((c) => c.tier === 1 && ['ENG1', 'ESP1', 'GER1', 'ITA1', 'FRA1'].includes(c.leagueId ?? '')).sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+          <div style={{ padding: '8px 12px' }} className="row gap4"><select value={clubId} onChange={(e) => setClubId(Number(e.target.value))}>{Object.values(state.clubs).filter((c) => state.competitions[c.leagueId ?? '']?.type === 'league').sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
           <div style={{ maxHeight: '70vh', overflow: 'auto' }}>
             {[...months.entries()].map(([k, list]) => (
               <div key={k}>

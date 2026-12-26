@@ -7,6 +7,8 @@ import { MatchSim } from '../engine/match/engine';
 import { repairLineup } from '../engine/tactics';
 import { makeOffer, settleOffer, releasePlayer, offerContract } from '../engine/transfers';
 import { addNews } from '../engine/season';
+import { takeJob } from '../engine/jobs';
+import { managedClubId } from '../engine/squads';
 
 export type Screen = 'start' | 'home' | 'squad' | 'tactics' | 'fixtures' | 'competitions' | 'transfers' | 'finances' | 'club' | 'stats' | 'history' | 'match' | 'player' | 'inbox';
 
@@ -45,6 +47,7 @@ interface Store {
   load: (slot: string) => Promise<boolean>;
   listSaves: () => Promise<SaveMeta[]>;
   deleteSave: (slot: string) => Promise<void>;
+  takeJob: (clubId: number) => void;
   setLineup: (lineup: Lineup) => void;
   setTactic: (t: Tactic) => void;
   bid: (playerId: number, fee: number, wage: number, years: number, loan?: boolean) => void;
@@ -68,6 +71,8 @@ export const useStore = create<Store>((set, get) => {
   /** Change the game, if one is loaded, and have the screens redraw */
   const change = (fn: (state: GameState) => void) => { const { state } = get(); if (state) { fn(state); set({ tick: Date.now() }); } };
   const mine = (state: GameState) => state.clubs[state.manager.clubId];
+  /** A change only the manager of a club can make */
+  const manage = (fn: (state: GameState) => void) => change((state) => { if (managedClubId(state)) fn(state); });
   const open = (state: GameState): Partial<Store> => ({ state, screen: state.pendingUserFixture !== null ? 'match' : 'home', matchPhase: 'pre', sim: null, selectedClub: state.manager.clubId, selectedComp: mine(state).leagueId, tick: Date.now() });
   return {
   state: null, screen: 'start', prevScreen: 'home', selectedPlayer: null, selectedClub: null, selectedComp: null, selectedFixture: null,
@@ -144,7 +149,7 @@ export const useStore = create<Store>((set, get) => {
     const s = slot ?? get().saveSlot;
     try {
       const club = mine(state);
-      const meta: SaveMeta = { slot: s, manager: state.manager.name, club: club.name, season: `${state.seasonYear}/${String(state.seasonYear + 1).slice(2)}`, day: state.day, savedAt: Date.now() };
+      const meta: SaveMeta = { slot: s, manager: state.manager.name, club: managedClubId(state) ? club.name : 'Between jobs', season: `${state.seasonYear}/${String(state.seasonYear + 1).slice(2)}`, day: state.day, savedAt: Date.now() };
       await idbSet(`tm:${s}`, state);
       await idbSet(`tm:${s}:meta`, meta);
       set({ saveSlot: s });
@@ -168,33 +173,39 @@ export const useStore = create<Store>((set, get) => {
   },
   deleteSave: async (slot) => { try { await idbDel(`tm:${slot}`); await idbDel(`tm:${slot}:meta`); } catch { /* ignore */ } },
 
-  setLineup: (lineup) => change((state) => { mine(state).lineup = lineup; }),
-  setTactic: (t) => change((state) => {
+  takeJob: (clubId) => change((state) => {
+    if (!takeJob(state, clubId)) return;
+    set({ selectedClub: clubId, selectedComp: state.clubs[clubId].leagueId, screen: 'home' });
+    void get().save();
+  }),
+
+  setLineup: (lineup) => manage((state) => { mine(state).lineup = lineup; }),
+  setTactic: (t) => manage((state) => {
     mine(state).tactic = t;
     const { sim, matchPhase } = get();
     if (sim && matchPhase === 'live') sim.setTactic(sim.fixture.homeId === state.manager.clubId ? 'H' : 'A', t);
   }),
-  bid: (playerId, fee, wage, years, loan) => change((state) => {
+  bid: (playerId, fee, wage, years, loan) => manage((state) => {
     const p = state.players[playerId];
     makeOffer(state, playerId, state.manager.clubId, fee, wage, years, loan);
     get().showToast(p.clubId === null ? 'Contract offer made' : `Bid submitted to ${state.clubs[p.clubId].name}`);
   }),
-  settleOffer: (offerId) => change((state) => {
+  settleOffer: (offerId) => manage((state) => {
     const o = state.offers.find((x) => x.id === offerId);
     const problem = settleOffer(state, offerId);
     if (problem) get().showToast(problem);
     else { if (o!.isUserBid) get().showToast(`${state.players[o!.playerId].name} has joined the club!`); void get().save(); }
   }),
-  rejectOffer: (offerId) => change((state) => { const o = state.offers.find((x) => x.id === offerId); if (o) o.status = o.isUserSale ? 'rejected' : 'withdrawn'; }),
-  release: (playerId) => change((state) => {
+  rejectOffer: (offerId) => manage((state) => { const o = state.offers.find((x) => x.id === offerId); if (o) o.status = o.isUserSale ? 'rejected' : 'withdrawn'; }),
+  release: (playerId) => manage((state) => {
     const { name } = state.players[playerId];
     releasePlayer(state, playerId);
     addNews(state, { category: 'contract', title: `${name} released`, body: `${name} has been released from his contract.` });
   }),
-  renew: (playerId, wage, years) => { let r = { ok: false, msg: '' }; change((state) => { r = offerContract(state, playerId, wage, years); }); return r; },
-  toggleList: (playerId) => change((state) => { const p = state.players[playerId]; p.transferListed = !p.transferListed; }),
+  renew: (playerId, wage, years) => { let r = { ok: false, msg: '' }; manage((state) => { r = offerContract(state, playerId, wage, years); }); return r; },
+  toggleList: (playerId) => manage((state) => { const p = state.players[playerId]; p.transferListed = !p.transferListed; }),
   toggleShortlist: (playerId) => change((state) => { const i = state.shortlist.indexOf(playerId); if (i >= 0) state.shortlist.splice(i, 1); else state.shortlist.push(playerId); }),
-  setTraining: (t) => change((state) => { mine(state).training = t; }),
+  setTraining: (t) => manage((state) => { mine(state).training = t; }),
   markRead: (id) => change((state) => { const n = state.news.find((x) => x.id === id); if (n) n.read = true; }),
   showToast: (t) => { set({ toast: t }); setTimeout(() => set((s) => (s.toast === t ? { toast: null } : {})), 2600); },
   probeStorage: async () => {

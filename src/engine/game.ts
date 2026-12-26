@@ -1,11 +1,13 @@
 import { GameState } from './types';
 import { buildWorld, SEASON_START_DAY } from './world';
-import { startSeason, addNews } from './season';
+import { startSeason, addNews, calendarFor, createSecondTier } from './season';
+import { RNG, hashString } from './rng';
+import { updateJobOffers } from './jobs';
 import { pickLineup } from './tactics';
-import { joinClub } from './squads';
+import { joinClub, fillSquad } from './squads';
 import { NATIONS } from './data/nations';
 
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 
 export function createGame(seed: number, clubId: number, managerName: string): GameState {
   const day = SEASON_START_DAY;
@@ -16,7 +18,7 @@ export function createGame(seed: number, clubId: number, managerName: string): G
     players: world.players, clubs: world.clubs, competitions: {}, fixtures: {}, news: [], offers: [], transfers: [], honours: [], awards: [],
     nextId: { player: world.nextPlayerId, fixture: 1, news: 1, offer: 1 },
     transferWindowOpen: true, shortlist: [], lastMatchResult: null, pendingUserFixture: null,
-    stats: { seasonsPlayed: 0, matchesPlayed: 0 }, euroCoefficients: {}, lastSeasonTables: {}, lastCupResults: {}, freeAgents: [],
+    stats: { seasonsPlayed: 0, matchesPlayed: 0 }, euroCoefficients: {}, lastSeasonTables: {}, lastCupResults: {}, freeAgents: [], jobOffers: [],
     options: { autoSubs: true, matchSpeed: 3 },
   };
   for (const n of Object.values(NATIONS)) if (n.uefa) state.euroCoefficients[n.code] = n.coefficient;
@@ -45,6 +47,18 @@ export function migrate(state: GameState): GameState {
       for (const id of ids) joinClub(state, state.players[id], club);
     }
     for (const p of Object.values(state.players)) p.pot = Math.max(p.pot, p.ovr);
+    state.version = 2;
+  }
+  if (state.version < 3) {
+    // sacked managers had no offers and relegated ones no league
+    state.jobOffers = [];
+    const rng = new RNG(hashString(`${state.seed}-migrate-${state.day}`));
+    if (state.manager.unemployed) {
+      const club = state.clubs[state.manager.clubId];
+      club.managerName = '';
+      fillSquad(state, club, rng);
+      updateJobOffers(state);
+    } else if (state.day < calendarFor(state).leagueStart.ENG1) createSecondTier(state, rng); // too late in the season otherwise; next one
     state.version = SAVE_VERSION;
   }
   return state;

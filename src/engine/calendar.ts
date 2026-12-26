@@ -51,6 +51,9 @@ function makeCalendar(year: number): SeasonCalendar {
   // Wednesdays that no cup or European round ever needs
   const spare = [wed(Y, 9, 9), wed(Y, 10, 14), wed(Y1, 3, 31), wed(Y, 11, 18)];
 
+  // Second divisions share their top flight's dates. Those with 22 clubs, or 21 and byes, need some free Tuesdays too.
+  const second = <T,>(first: Record<string, T>, more: Record<string, T> = {}) => ({ ...first, ...Object.fromEntries(Object.entries(first).map(([id, v]) => [id.replace('1', '2'), more[id.replace('1', '2')] ?? v])) });
+
   const cal: SeasonCalendar = {
     year: Y,
     seasonStart: dateToDay(Y, 7, 1),
@@ -63,16 +66,19 @@ function makeCalendar(year: number): SeasonCalendar {
       ITA: [dateToDay(Y, 12, 29), dateToDay(Y1, 1, 1)],
       FRA: [dateToDay(Y, 12, 22), dateToDay(Y1, 1, 1)],
     },
-    leagueStart: { ENG1: sat(Y, 8, 15), ESP1: sat(Y, 8, 15), GER1: sat(Y, 8, 22), ITA1: sat(Y, 8, 22), FRA1: sat(Y, 8, 15) },
-    leagueEnd: { ENG1: sun(Y1, 5, 22), ESP1: sun(Y1, 5, 22), GER1: sat(Y1, 5, 15), ITA1: sun(Y1, 5, 22), FRA1: sat(Y1, 5, 15) },
-    leagueMidweeks: {
+    leagueStart: second({ ENG1: sat(Y, 8, 15), ESP1: sat(Y, 8, 15), GER1: sat(Y, 8, 22), ITA1: sat(Y, 8, 22), FRA1: sat(Y, 8, 15) }),
+    leagueEnd: second({ ENG1: sun(Y1, 5, 22), ESP1: sun(Y1, 5, 22), GER1: sat(Y1, 5, 15), ITA1: sun(Y1, 5, 22), FRA1: sat(Y1, 5, 15) }),
+    leagueMidweeks: second({
       ENG1: [spare[0], wed(Y, 12, 30), spare[2], spare[1], spare[3]],
       ESP1: [spare[0], spare[2], spare[1], spare[3]],
       GER1: [spare[0], spare[2]],
       ITA1: spare,
       FRA1: [spare[0], spare[1]],
-    },
-    extraLeagueDays: { ENG1: [dateToDay(Y, 12, 26)] },
+    }, {
+      ENG2: [spare[0], wed(Y, 12, 30), spare[2], spare[1], spare[3], tue(Y, 12, 1), tue(Y1, 2, 9), tue(Y1, 1, 12), tue(Y1, 4, 20)],
+      ESP2: [spare[0], spare[2], spare[1], spare[3], tue(Y, 9, 22), tue(Y1, 2, 9), tue(Y, 8, 25), tue(Y1, 5, 11)],
+    }),
+    extraLeagueDays: second({ ENG1: [dateToDay(Y, 12, 26)] }),
     ucl: {
       md: [wed(Y, 9, 16), wed(Y, 9, 30), wed(Y, 10, 21), wed(Y, 11, 4), wed(Y, 11, 25), wed(Y, 12, 9), wed(Y1, 1, 20), wed(Y1, 1, 27)],
       po: [wed(Y1, 2, 17), wed(Y1, 2, 24)], r16: [wed(Y1, 3, 10), wed(Y1, 3, 17)], qf: [wed(Y1, 4, 7), wed(Y1, 4, 14)], sf: [wed(Y1, 4, 28), wed(Y1, 5, 5)], final: sat(Y1, 5, 29),

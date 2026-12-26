@@ -6,6 +6,7 @@ import { ATTR_GROUPS, ATTR_LABEL } from '../../engine/attributes';
 import { nationName } from '../../engine/data/nations';
 import { contractDemand } from '../../engine/transfers';
 import { BidModal } from './Transfers';
+import { managedClubId } from '../../engine/squads';
 
 export function PlayerScreen() {
   const state = useGame();
@@ -16,7 +17,7 @@ export function PlayerScreen() {
   const [renewOpen, setRenewOpen] = useState(false);
   const [bid, setBid] = useState(false);
   if (!p) return <Panel><div className="empty">Player not found (he may have retired).</div><button className="btn" onClick={back}>Back</button></Panel>;
-  const mine = p.clubId === state.manager.clubId;
+  const mine = p.clubId === managedClubId(state);
   const club = p.clubId !== null ? state.clubs[p.clubId] : null;
   const a = age(state, p);
   const comps = Object.keys(p.stats).filter((k) => k !== 'ALL' && state.competitions[k]);
@@ -47,7 +48,7 @@ export function PlayerScreen() {
             <button className="btn" onClick={() => toggleList(p.id)}>{p.transferListed ? 'Remove from transfer list' : 'Transfer list'}</button>
             <button className="btn danger" onClick={() => { if (confirm(`Release ${p.name}? Remaining contract will be partly paid off.`)) { release(p.id); back(); } }}>Release</button>
           </>}
-          {!mine && <>
+          {!mine && !!managedClubId(state) && <>
             <button className="btn primary" onClick={() => setBid(true)}>{p.clubId === null ? 'Sign free agent' : 'Make a bid'}</button>
             <button className="btn" onClick={() => toggleShortlist(p.id)}>{state.shortlist.includes(p.id) ? '★ Shortlisted' : '☆ Shortlist'}</button>
           </>}

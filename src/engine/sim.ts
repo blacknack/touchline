@@ -7,6 +7,8 @@ import { calendarFor, addNews, startSeason, endSeason, expectationRank } from '.
 import { formatDay, seasonLabel, calcValue, ageOn } from './attributes';
 import { weeklyTransfers, processOffersAI, expireOffers } from './transfers';
 import { weeklyFinance, matchdayIncome, prizeMoneyEndOfSeason } from './finance';
+import { managedClubId } from './squads';
+import { recordSpell, sack, updateJobOffers } from './jobs';
 import { monthlyDevelopment, endOfSeasonDevelopment, youthIntake, retirements, contractExpiry } from './development';
 
 function matchImportance(state: GameState, f: Fixture): number {
@@ -44,7 +46,7 @@ function rotationFor(state: GameState, club: Club, f: Fixture): number {
 export function simulateAIFixture(state: GameState, f: Fixture): MatchResult {
   const home = state.clubs[f.homeId], away = state.clubs[f.awayId];
   const opts = buildMatchOptions(state, f, null);
-  opts.keyEventsOnly = home.id !== state.manager.clubId && away.id !== state.manager.clubId;
+  opts.keyEventsOnly = home.id !== managedClubId(state) && away.id !== managedClubId(state);
   const sim = new MatchSim(state.players, home, away, f, opts);
   const r = sim.runAll();
   applyResult(state, f, r);
@@ -68,7 +70,7 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
   const comp = state.competitions[f.compId];
   const rng = new RNG(hashString(`${state.seed}-${f.id}-post`));
   const home = state.clubs[f.homeId], away = state.clubs[f.awayId];
-  const isUserMatch = home.id === state.manager.clubId || away.id === state.manager.clubId;
+  const isUserMatch = home.id === managedClubId(state) || away.id === managedClubId(state);
   const fullEvents = r.events;
   if (!isUserMatch) r.events = fullEvents.filter((e) => KEY_EVENTS.has(e.type));
   const sides: ['H' | 'A', Club, number, number][] = [['H', home, r.hg, r.ag], ['A', away, r.ag, r.hg]];
@@ -110,7 +112,7 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
         case 'yellow': bump((s) => s.yellows++); p.yellowsInComp[f.compId] = (p.yellowsInComp[f.compId] ?? 0) + 1; {
           const n = p.yellowsInComp[f.compId];
           const threshold = comp.type === 'league' ? 5 : 3;
-          if (n % threshold === 0) { p.suspension[f.compId] = (p.suspension[f.compId] ?? 0) + 1; if (isUserMatch && club.id === state.manager.clubId) addNews(state, { category: 'match', title: `${p.name} suspended`, body: `${p.name} will miss the next ${comp.name} match after collecting ${n} yellow cards.`, playerId: p.id, clubId: club.id }); }
+          if (n % threshold === 0) { p.suspension[f.compId] = (p.suspension[f.compId] ?? 0) + 1; if (isUserMatch && club.id === managedClubId(state)) addNews(state, { category: 'match', title: `${p.name} suspended`, body: `${p.name} will miss the next ${comp.name} match after collecting ${n} yellow cards.`, playerId: p.id, clubId: club.id }); }
         } break;
         case 'second_yellow': bump((s) => { s.yellows++; s.reds++; }); p.suspension[f.compId] = (p.suspension[f.compId] ?? 0) + 1; break;
         case 'red': bump((s) => s.reds++); p.suspension[f.compId] = (p.suspension[f.compId] ?? 0) + (rng.chance(0.3) ? 3 : rng.chance(0.5) ? 2 : 1); break;
@@ -118,7 +120,7 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
           const inj = injuryFromEvent(rng);
           p.injury = { type: inj.type, daysLeft: inj.days, totalDays: inj.days };
           p.condition = clamp(p.condition - 10, 10, 100);
-          if (club.id === state.manager.clubId) addNews(state, { category: 'injury', title: `${p.name} injured`, body: `${p.name} picked up a ${inj.type} against ${club.id === home.id ? away.name : home.name} and is expected to be out for around ${inj.days >= 14 ? `${Math.round(inj.days / 7)} weeks` : `${inj.days} days`}.`, playerId: p.id, clubId: club.id, important: inj.days > 21 });
+          if (club.id === managedClubId(state)) addNews(state, { category: 'injury', title: `${p.name} injured`, body: `${p.name} picked up a ${inj.type} against ${club.id === home.id ? away.name : home.name} and is expected to be out for around ${inj.days >= 14 ? `${Math.round(inj.days / 7)} weeks` : `${inj.days} days`}.`, playerId: p.id, clubId: club.id, important: inj.days > 21 });
         } break;
       }
     }
@@ -133,7 +135,7 @@ export function applyResult(state: GameState, f: Fixture, r: MatchResult) {
   matchdayIncome(state, f, r);
   // news for user match
   if (isUserMatch) {
-    const mine = home.id === state.manager.clubId ? home : away;
+    const mine = home.id === managedClubId(state) ? home : away;
     const opp = mine.id === home.id ? away : home;
     const gf = mine.id === home.id ? r.hg : r.ag, ga = mine.id === home.id ? r.ag : r.hg;
     const outcome = gf > ga ? 'beat' : gf < ga ? 'lost to' : 'drew with';
@@ -178,15 +180,15 @@ export function postFixtureAdvance(state: GameState) {
 function announceWinner(state: GameState, comp: { id: string; name: string; winnerId?: number | null; runnerUpId?: number | null }) {
   if (!comp.winnerId) return;
   const w = state.clubs[comp.winnerId];
-  const mine = comp.winnerId === state.manager.clubId;
+  const mine = comp.winnerId === managedClubId(state);
   addNews(state, { category: 'competition', title: `${w.name} win the ${comp.name}`, body: mine ? `Congratulations! ${w.name} are ${comp.name} champions ${seasonLabel(state.seasonYear)}.` : `${w.name} have won the ${comp.name}${comp.runnerUpId ? `, beating ${state.clubs[comp.runnerUpId].name} to the title` : ''}.`, clubId: w.id, important: mine });
 }
 function announceDraw(state: GameState, comp: { id: string; name: string; stages?: { name: string; fixtureIds: number[] }[]; currentStage?: number }) {
   const st = comp.stages?.[comp.currentStage ?? 0]; if (!st) return;
-  const mineFx = st.fixtureIds.map((id) => state.fixtures[id]).find((f) => f.homeId === state.manager.clubId || f.awayId === state.manager.clubId);
+  const mineFx = st.fixtureIds.map((id) => state.fixtures[id]).find((f) => f.homeId === managedClubId(state) || f.awayId === managedClubId(state));
   if (!mineFx) return;
-  const opp = mineFx.homeId === state.manager.clubId ? state.clubs[mineFx.awayId] : state.clubs[mineFx.homeId];
-  addNews(state, { category: 'competition', title: `${comp.name} draw: ${st.name}`, body: `${state.clubs[state.manager.clubId].name} will face ${opp.name} ${mineFx.homeId === state.manager.clubId ? 'at home' : 'away'} in the ${st.name} on ${formatDay(mineFx.day, { weekday: true })}.`, fixtureId: mineFx.id, important: true });
+  const opp = mineFx.homeId === managedClubId(state) ? state.clubs[mineFx.awayId] : state.clubs[mineFx.homeId];
+  addNews(state, { category: 'competition', title: `${comp.name} draw: ${st.name}`, body: `${state.clubs[state.manager.clubId].name} will face ${opp.name} ${mineFx.homeId === managedClubId(state) ? 'at home' : 'away'} in the ${st.name} on ${formatDay(mineFx.day, { weekday: true })}.`, fixtureId: mineFx.id, important: true });
 }
 
 // ───────────────────────── daily loop ─────────────────────────
@@ -195,12 +197,11 @@ export function fixturesOn(state: GameState, day: number): Fixture[] {
   return allFixtures(state).filter((f) => f.day <= day && !f.played);
 }
 export function userFixtureOn(state: GameState, day: number): Fixture | undefined {
-  if (state.manager.unemployed) return undefined;
-  return fixturesOn(state, day).find((f) => f.homeId === state.manager.clubId || f.awayId === state.manager.clubId);
+  return fixturesOn(state, day).find((f) => f.homeId === managedClubId(state) || f.awayId === managedClubId(state));
 }
 export function nextUserFixture(state: GameState): Fixture | undefined {
   let next: Fixture | undefined;
-  for (const f of allFixtures(state)) if (!f.played && (f.homeId === state.manager.clubId || f.awayId === state.manager.clubId) && !(next && next.day <= f.day)) next = f;
+  for (const f of allFixtures(state)) if (!f.played && (f.homeId === managedClubId(state) || f.awayId === managedClubId(state)) && !(next && next.day <= f.day)) next = f;
   return next;
 }
 
@@ -229,7 +230,7 @@ export function advanceDay(state: GameState): StopReason {
 export function finishDay(state: GameState, cal = calendarFor(state)): StopReason {
   const newsBefore = state.nextId.news;
   for (const f of fixturesOn(state, state.day)) {
-    if (!state.manager.unemployed && (f.homeId === state.manager.clubId || f.awayId === state.manager.clubId)) continue; // user must play it
+    if (f.homeId === managedClubId(state) || f.awayId === managedClubId(state)) continue; // user must play it
     simulateAIFixture(state, f);
   }
   state.pendingUserFixture = null;
@@ -244,6 +245,7 @@ export function finishDay(state: GameState, cal = calendarFor(state)): StopReaso
     weeklyFinance(state);
     weeklyTransfers(state);
     if (boardReview(state)) stop = 'sacked';
+    else updateJobOffers(state);
   }
   processOffersAI(state);
   expireOffers(state);
@@ -292,7 +294,7 @@ function dailyPlayerUpdate(state: GameState) {
   for (const p of Object.values(state.players)) {
     if (p.injury) {
       p.injury.daysLeft--;
-      if (p.injury.daysLeft <= 0) { p.injury = null; p.sharpness = clamp(p.sharpness - 15, 30, 100); if (p.clubId === state.manager.clubId) addNews(state, { category: 'injury', title: `${p.name} back in training`, body: `${p.name} has recovered from injury and is available for selection.`, playerId: p.id }); }
+      if (p.injury.daysLeft <= 0) { p.injury = null; p.sharpness = clamp(p.sharpness - 15, 30, 100); if (p.clubId === managedClubId(state)) addNews(state, { category: 'injury', title: `${p.name} back in training`, body: `${p.name} has recovered from injury and is available for selection.`, playerId: p.id }); }
       p.condition = clamp(p.condition + 4, 0, 100);
       continue;
     }
@@ -304,7 +306,7 @@ function dailyPlayerUpdate(state: GameState) {
     if (rng.chance(club.injuryP)) {
       const days = rng.int(3, 25);
       p.injury = { type: rng.pick(['training knock', 'muscle strain', 'ankle sprain', 'back spasm']), daysLeft: days, totalDays: days };
-      if (p.clubId === state.manager.clubId) addNews(state, { category: 'injury', title: `${p.name} injured in training`, body: `${p.name} will be out for around ${days} days with a ${p.injury.type}.`, playerId: p.id, important: days >= 14 });
+      if (p.clubId === managedClubId(state)) addNews(state, { category: 'injury', title: `${p.name} injured in training`, body: `${p.name} will be out for around ${days} days with a ${p.injury.type}.`, playerId: p.id, important: days >= 14 });
     }
     // morale drift toward baseline
     p.morale = clamp(p.morale + (club.mood - p.morale) * 0.02, 5, 100);
@@ -326,12 +328,8 @@ function boardReview(state: GameState): boolean {
   const formPts = row.form.reduce((s, r) => s + (r === 'W' ? 3 : r === 'D' ? 1 : 0), 0);
   const adj = clamp(delta * 0.6 + (formPts - 8) * 0.35, -6, 6);
   club.boardConfidence = clamp(club.boardConfidence + adj, 0, 100);
-  if (club.boardConfidence < 15 && row.p >= 12) {
-    addNews(state, { category: 'board', title: 'You have been sacked', body: `The board of ${club.name} has relieved you of your duties following a run of poor results. You will receive offers from other clubs shortly.`, important: true, clubId: club.id });
-    state.manager.unemployed = true;
-    return true;
-  }
-  if (club.boardConfidence < 30 && state.day % 28 === 0) addNews(state, { category: 'board', title: 'Board losing patience', body: `The board expects ${club.expectation === 'title' ? 'a title challenge' : club.expectation === 'top4' ? 'Champions League qualification' : club.expectation === 'europe' ? 'European qualification' : club.expectation === 'midtable' ? 'a comfortable mid-table finish' : 'survival'} and is concerned about recent results.`, important: true, clubId: club.id });
+  if (club.boardConfidence < 15 && row.p >= 12) { sack(state, pos); return true; }
+  if (club.boardConfidence < 30 && state.day % 28 === 0) addNews(state, { category: 'board', title: 'Board losing patience', body: `The board expects ${club.expectation === 'title' ? 'a title challenge' : club.expectation === 'promotion' ? 'a promotion challenge' : club.expectation === 'top4' ? 'Champions League qualification' : club.expectation === 'europe' ? 'European qualification' : club.expectation === 'midtable' ? 'a comfortable mid-table finish' : 'survival'} and is concerned about recent results.`, important: true, clubId: club.id });
   return false;
 }
 
@@ -350,7 +348,7 @@ function monthlyAwards(state: GameState) {
     const best = cands[0]; if (!best) continue;
     const label = seasonLabel(state.seasonYear);
     state.awards.push({ season: label, name: `${comp.name} Player of the Month`, playerId: best.p.id, playerName: best.p.name, clubId: best.p.clubId!, detail: `avg rating ${(best.score - 0.1).toFixed(2)}` });
-    if (best.p.clubId === state.manager.clubId) addNews(state, { category: 'award', title: `${best.p.name} named Player of the Month`, body: `${best.p.name} has been named ${comp.name} Player of the Month.`, playerId: best.p.id });
+    if (best.p.clubId === managedClubId(state)) addNews(state, { category: 'award', title: `${best.p.name} named Player of the Month`, body: `${best.p.name} has been named ${comp.name} Player of the Month.`, playerId: best.p.id });
     best.p.morale = clamp(best.p.morale + 8, 0, 100);
   }
 }
@@ -372,14 +370,16 @@ export function seasonRollover(state: GameState) {
   retirements(state);
   contractExpiry(state);
   youthIntake(state);
-  // manager history
+  const managed = !!managedClubId(state);
   const club = state.clubs[state.manager.clubId];
   const league = state.competitions[club.leagueId ?? ''];
   const pos = league?.type === 'league' ? leagueOrder(league, state.clubs).indexOf(club.id) + 1 : null;
-  const honours = Object.values(state.competitions).filter((c) => c.winnerId === club.id).map((c) => c.name);
-  state.manager.history.push({ season: label, clubId: club.id, clubName: club.name, leaguePos: pos, honours });
-  state.manager.seasonsInCharge++;
-  state.manager.reputation = clamp(state.manager.reputation + (pos ? (expectationRank(club.expectation) - pos) * 0.8 : 0) + honours.length * 4, 1, 100);
+  let honours: string[] = [];
+  if (managed) {
+    honours = recordSpell(state, club, pos);
+    state.manager.seasonsInCharge++;
+    state.manager.reputation = clamp(state.manager.reputation + (pos ? (expectationRank(club.expectation) - pos) * 0.8 : 0) + honours.length * 4, 1, 100);
+  }
   for (const o of state.offers) if (o.status === 'pending' || o.status === 'accepted') o.status = 'withdrawn';
   // next season
   state.seasonYear++;
@@ -387,6 +387,8 @@ export function seasonRollover(state: GameState) {
   // refresh values with new ages
   for (const p of Object.values(state.players)) { const age = ageOn(p.born, p.bornDay, state.day); p.value = calcValue(p.ovr, age, p.pot, p.pos); }
   startSeason(state);
+  updateJobOffers(state);
+  if (!managed) return;
   const c2 = state.clubs[state.manager.clubId];
   c2.boardConfidence = clamp(c2.boardConfidence, 35, 100);
   addNews(state, { category: 'board', title: `Season ${label} review`, body: `${club.name} finished ${pos ? `${pos}${['st', 'nd', 'rd'][pos - 1] ?? 'th'}` : 'the season'} in the league${honours.length ? ` and won: ${honours.join(', ')}` : ''}. The board's expectation for the new season: ${c2.expectation}.`, important: true });
@@ -395,7 +397,7 @@ export function seasonRollover(state: GameState) {
 function buildSeasonReview(state: GameState, label: string) {
   const club = state.clubs[state.manager.clubId];
   const league = state.competitions[club.leagueId ?? ''];
-  if (!league || league.type !== 'league') { state.seasonReview = null; return; }
+  if (!managedClubId(state) || !league || league.type !== 'league') { state.seasonReview = null; return; }
   const order = leagueOrder(league, state.clubs);
   const table = order.map((id) => { const r = league.standings!.find((s) => s.clubId === id)!; return { clubId: id, p: r.p, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, pts: r.pts - r.deduction }; });
   const mine = allFixtures(state).filter((f) => f.played && (f.homeId === club.id || f.awayId === club.id));
@@ -445,7 +447,7 @@ function endOfSeasonAwards(state: GameState) {
     const h = state.honours.find((x) => x.compId === lid && x.season === label);
     if (h && ts) h.topScorer = { playerId: ts.id, goals: ts.stats[lid].goals };
   }
-  const mineAwards = state.awards.filter((a) => a.season === label && a.clubId === state.manager.clubId);
+  const mineAwards = state.awards.filter((a) => a.season === label && a.clubId === managedClubId(state));
   if (mineAwards.length) addNews(state, { category: 'award', title: 'End of season awards', body: mineAwards.map((a) => `${a.name}: ${state.players[a.playerId]?.name} (${a.detail})`).join('. '), important: true });
 }
 

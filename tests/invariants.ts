@@ -1,5 +1,6 @@
 import { GameState } from '../src/engine/types';
 import { calendarFor } from '../src/engine/season';
+import { managedClubId } from '../src/engine/squads';
 import { ATTR_KEYS, positionRatings } from '../src/engine/attributes';
 
 const PLAYER_RANGES = [['morale', 0, 100], ['condition', 0, 100], ['sharpness', 0, 100], ['unhappy', 0, 100], ['ovr', 1, 99], ['pot', 1, 99]] as const;
@@ -9,6 +10,19 @@ export function violations(state: GameState): string[] {
   const out: string[] = [];
   const bad = (rule: string, detail: string) => { out.push(`${rule}: ${detail}`); };
   const clubs = Object.values(state.clubs), players = Object.values(state.players);
+  const mine = managedClubId(state);
+  const playing = (clubId: number) => state.competitions[state.clubs[clubId].leagueId ?? '']?.type === 'league';
+
+  // a manager has a club with a league to play in, or somewhere to go
+  if (mine) {
+    if (!playing(mine)) bad('jobs', `${state.clubs[mine].name} have no league`);
+    if (state.jobOffers.length) bad('jobs', 'offers to a manager with a job');
+  } else {
+    if (!state.jobOffers.length) bad('jobs', 'out of work with nowhere to go');
+    for (const o of state.jobOffers) if (!playing(o.clubId)) bad('jobs', `${state.clubs[o.clubId].name} offer a job with no season to manage`);
+    if (state.offers.some((o) => (o.isUserBid || o.isUserSale) && (o.status === 'pending' || o.status === 'accepted'))) bad('jobs', 'a manager out of work has transfers open');
+  }
+  for (const c of clubs) if (!!c.managerName !== (c.id === mine)) bad('jobs', `${c.name} has manager '${c.managerName}'`);
 
   // every player is on exactly one club's books, or is a free agent
   const home = new Map<number, number>();
@@ -51,7 +65,7 @@ export function violations(state: GameState): string[] {
     if (numbers.some((n) => !(n! >= 1 && n! <= 99))) bad('numbers', `${c.name} has a player without a number`);
     if (new Set(numbers).size !== numbers.length) bad('numbers', `${c.name} has a duplicate number`);
     for (const id of [...c.lineup.starters, ...c.lineup.bench]) if (id !== null && !c.players.includes(id)) bad('lineup', `${c.name} picks ${id}, who is not theirs`);
-    if (c.id === state.manager.clubId) continue; // the user may run his squad into the ground
+    if (c.id === mine) continue; // the user may run his squad into the ground
     if (!c.players.some((id) => state.players[id].pos === 'GK')) bad('squad', `${c.name} has no goalkeeper`);
     if (c.players.length < 14) bad('squad', `${c.name} has ${c.players.length} players`);
   }

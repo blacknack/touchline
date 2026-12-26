@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useGame } from '../store';
 import { Panel, PlayerLink, ClubName, PosTag, Tabs } from '../components/common';
 import { Player } from '../../engine/types';
-import { LEAGUE_META } from '../../engine/season';
+import { LEAGUE_META, SECOND_TIER_META } from '../../engine/season';
 
 type Cat = 'goals' | 'assists' | 'rating' | 'cleanSheets' | 'motm' | 'cards';
 
@@ -10,7 +10,7 @@ export function Stats() {
   const state = useGame();
   const [scope, setScope] = useState<string>('ALL');
   const [cat, setCat] = useState<Cat>('goals');
-  const scopes = [{ id: 'ALL', label: 'All competitions' }, ...Object.keys(LEAGUE_META).map((id) => ({ id, label: LEAGUE_META[id].name })), { id: 'UCL', label: 'Champions League' }, { id: 'UEL', label: 'Europa League' }, { id: 'UECL', label: 'Conference League' }];
+  const scopes = [{ id: 'ALL', label: 'All competitions' }, ...Object.entries({ ...LEAGUE_META, ...SECOND_TIER_META }).filter(([id]) => state.competitions[id]).map(([id, m]) => ({ id, label: m.name })), { id: 'UCL', label: 'Champions League' }, { id: 'UEL', label: 'Europa League' }, { id: 'UECL', label: 'Conference League' }];
   const list = useMemo(() => {
     const ps = Object.values(state.players).filter((p) => p.clubId !== null && p.stats[scope]);
     const val = (p: Player) => { const s = p.stats[scope]; switch (cat) { case 'goals': return s.goals; case 'assists': return s.assists; case 'rating': return s.apps >= 5 ? s.ratingSum / s.apps : 0; case 'cleanSheets': return p.pos === 'GK' ? s.cleanSheets : 0; case 'motm': return s.motm; case 'cards': return s.yellows + s.reds * 3; } };
