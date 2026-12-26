@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore, SaveMeta } from '../store';
 import { Modal } from './common';
 import { formatDay } from '../util';

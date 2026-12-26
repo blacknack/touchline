@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useGame, useStore } from '../store';
 import { Panel, ClubBadge } from '../components/common';
 import { MatchReport, FixturePreview } from '../components/MatchReport';
@@ -9,7 +9,6 @@ export function Fixtures() {
   const state = useGame();
   const selectedFixture = useStore((s) => s.selectedFixture);
   const [clubId, setClubId] = useState(state.manager.clubId);
-  const club = state.clubs[clubId];
   const fixtures = useMemo(() => Object.values(state.fixtures).filter((f) => f.homeId === clubId || f.awayId === clubId).sort((a, b) => a.day - b.day), [state.fixtures, clubId, state.day]);
   const sel = selectedFixture !== null ? state.fixtures[selectedFixture] : null;
   const months = new Map<string, typeof fixtures>();

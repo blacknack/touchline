@@ -12,16 +12,13 @@ export function weekDay(year: number, month: number, day: number, targetDow: num
 export const sat = (y: number, m: number, d: number) => weekDay(y, m, d, 6);
 export const sun = (y: number, m: number, d: number) => weekDay(y, m, d, 0);
 export const wed = (y: number, m: number, d: number) => weekDay(y, m, d, 3);
-export const tue = (y: number, m: number, d: number) => weekDay(y, m, d, 2);
 export const thu = (y: number, m: number, d: number) => weekDay(y, m, d, 4);
 
 export interface SeasonCalendar {
   year: number;
   seasonStart: number;      // 1 July
   seasonEnd: number;        // 30 June next year
-  preseasonEnd: number;
   transferWindows: [number, number][];
-  intlBreakWeeks: number[]; // Monday day indices of international-break weeks
   winterBreak: Record<string, [number, number]>; // nation -> [from, to] inclusive days without league
   leagueStart: Record<string, number>;
   leagueEnd: Record<string, number>;
@@ -55,9 +52,7 @@ function makeCalendar(year: number): SeasonCalendar {
     year: Y,
     seasonStart: dateToDay(Y, 7, 1),
     seasonEnd: dateToDay(Y1, 6, 30),
-    preseasonEnd: sat(Y, 8, 15) - 1,
     transferWindows: [[dateToDay(Y, 7, 1), dateToDay(Y, 9, 1)], [dateToDay(Y1, 1, 1), dateToDay(Y1, 2, 2)]],
-    intlBreakWeeks: intlWeeks,
     winterBreak: {
       ENG: [dateToDay(Y, 12, 31), dateToDay(Y, 12, 31)],
       ESP: [dateToDay(Y, 12, 22), dateToDay(Y1, 1, 1)],

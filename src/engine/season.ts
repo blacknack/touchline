@@ -4,10 +4,9 @@ import { buildCalendar, SeasonCalendar } from './calendar';
 import { createLeague, createCup, createEuroLeaguePhase, drawCupStage, CupStageDef, leagueOrder } from './competitions';
 import { LAST_SEASON_ORDER, LAST_SEASON_CUPS, LAST_SEASON_EURO, LAST_SEASON_OTHER } from './data/season2026';
 import { NATIONS } from './data/nations';
-import { seasonLabel } from './attributes';
 import { LEAGUE_IDS, LEAGUE_NATION, generatePlayer } from './world';
 import { bestFormation } from './tactics';
-import { generateAttributes, calcOverall, calcValue, calcWage } from './attributes';
+import { generateAttributes, calcOverall, calcValue, calcWage, seasonLabel } from './attributes';
 
 export const LEAGUE_META: Record<string, { name: string; short: string; color: string; rep: number; prize: number }> = {
   ENG1: { name: 'Premier League', short: 'PL', color: '#3D195B', rep: 96, prize: 180e6 },
@@ -78,7 +77,7 @@ export function computeEuroEntrants(state: GameState, rng: RNG): EuroEntrants {
   add(UCL, uclHolder); add(UCL, uelHolder); add(UEL, ueclHolder);
   for (const lid of LEAGUE_IDS) {
     const nation = LEAGUE_NATION[lid];
-    const order = lastOrder(state, lid).filter((id) => state.clubs[id].tier === 1 || true);
+    const order = lastOrder(state, lid);
     const uclSlots = (nation === 'FRA' ? 3 : 4) + (eps.has(nation) ? 1 : 0);
     let i = 0;
     let filled = 0;
@@ -104,7 +103,6 @@ export function computeEuroEntrants(state: GameState, rng: RNG): EuroEntrants {
     if (pos === 0) score += 14; else if (pos === 1) score += 7; else if (pos === 2) score += 3; else if (pos < 0) score -= 6;
     return { c, score, pos };
   }).sort((a, b) => b.score - a.score);
-  const champions = scored.filter((x) => x.pos === 0);
   // UCL: fill with best others (champions strongly preferred)
   let k = 0;
   while (UCL.length < 36 && k < scored.length) { const x = scored[k++]; if (x.pos !== 0 && x.score < 70) continue; add(UCL, x.c.id); }
@@ -114,7 +112,6 @@ export function computeEuroEntrants(state: GameState, rng: RNG): EuroEntrants {
   while (UEL.length < 36 && k < scored.length) add(UEL, scored[k++].c.id);
   k = 0;
   while (UECL.length < 36 && k < scored.length) add(UECL, scored[k++].c.id);
-  void champions;
   return { UCL: UCL.slice(0, 36), UEL: UEL.slice(0, 36), UECL: UECL.slice(0, 36) };
 }
 
@@ -137,7 +134,6 @@ export function startSeason(state: GameState) {
   state.fixtures = {};
   // reset season stats
   for (const p of Object.values(state.players)) { p.stats = {}; p.yellowsInComp = {}; p.suspension = {}; p.form = []; }
-  for (const c of Object.values(state.clubs)) { c.seasonPoints = 0; }
 
   // Leagues
   for (const lid of LEAGUE_IDS) {
@@ -152,9 +148,9 @@ export function startSeason(state: GameState) {
   // Europe
   const euro = computeEuroEntrants(state, rng);
   const uclHolder = lastCup('UCL').winner, uelHolder = lastCup('UEL').winner, ueclHolder = lastCup('UECL').winner;
-  createEuroLeaguePhase(state, cal, 'UCL', EURO_META.UCL.name, 'UCL', euro.UCL, makePots(state, euro.UCL, 4, uclHolder), cal.ucl.md, cal.ucl, rng, EURO_META.UCL.prize, EURO_META.UCL.color, EURO_META.UCL.rep, 4, 9, 2);
-  createEuroLeaguePhase(state, cal, 'UEL', EURO_META.UEL.name, 'UEL', euro.UEL, makePots(state, euro.UEL, 4, uelHolder), cal.uel.md, cal.uel, rng, EURO_META.UEL.prize, EURO_META.UEL.color, EURO_META.UEL.rep, 4, 9, 2);
-  createEuroLeaguePhase(state, cal, 'UECL', EURO_META.UECL.name, 'UECL', euro.UECL, makePots(state, euro.UECL, 6, ueclHolder), cal.uecl.md, cal.uecl, rng, EURO_META.UECL.prize, EURO_META.UECL.color, EURO_META.UECL.rep, 6, 6, 1);
+  createEuroLeaguePhase(state, 'UCL', EURO_META.UCL.name, 'UCL', euro.UCL, makePots(state, euro.UCL, 4, uclHolder), cal.ucl, rng, EURO_META.UCL.prize, EURO_META.UCL.color, EURO_META.UCL.rep, 4, 9, 2);
+  createEuroLeaguePhase(state, 'UEL', EURO_META.UEL.name, 'UEL', euro.UEL, makePots(state, euro.UEL, 4, uelHolder), cal.uel, rng, EURO_META.UEL.prize, EURO_META.UEL.color, EURO_META.UEL.rep, 4, 9, 2);
+  createEuroLeaguePhase(state, 'UECL', EURO_META.UECL.name, 'UECL', euro.UECL, makePots(state, euro.UECL, 6, ueclHolder), cal.uecl, rng, EURO_META.UECL.prize, EURO_META.UECL.color, EURO_META.UECL.rep, 6, 6, 1);
   const inEurope = new Set([...euro.UCL, ...euro.UEL, ...euro.UECL]);
 
   // UEFA Super Cup

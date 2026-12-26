@@ -22,7 +22,7 @@ for (let i = 0; i < N; i++) {
   const fx: Fixture = { id: i, compId: 'ENG1', stage: 0, stageName: 'R', homeId: h.id, awayId: a.id, day: 0, leg: 0, tieId: null, neutral: false, played: false, result: null, knockout: i % 3 === 2 };
   const sim = new MatchSim(w.players, h, a, fx, {
     seed: i * 31 + 5, homeLineup: pickLineup(h, w.players, 'ENG1'), awayLineup: pickLineup(a, w.players, 'ENG1'),
-    homeTactic: aiTactic(h, w.players, strength.get(h.id)! - strength.get(a.id)!, () => rng.next()), awayTactic: aiTactic(a, w.players, strength.get(a.id)! - strength.get(h.id)!, () => rng.next()),
+    homeTactic: aiTactic(h, strength.get(h.id)! - strength.get(a.id)!, () => rng.next()), awayTactic: aiTactic(a, strength.get(a.id)! - strength.get(h.id)!, () => rng.next()),
     knockout: i % 3 === 2, neutral: false, userSide: null, autoSubs: true,
   });
   const viz = new MatchViz(sim, w.players);

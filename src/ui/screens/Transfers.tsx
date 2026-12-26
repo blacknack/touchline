@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useGame, useStore } from '../store';
 import { Panel, PosTag, Ovr, PlayerLink, ClubName, Tabs, Modal } from '../components/common';
 import { age, fmtMoney, formatDay, flag } from '../util';

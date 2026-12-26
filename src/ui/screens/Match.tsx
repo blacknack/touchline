@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGame, useStore } from '../store';
 import { Panel, ClubBadge, PosTag, Rating, Seg, Modal } from '../components/common';
 import { ScoreHeader, MatchReport, evClass, minuteStr } from '../components/MatchReport';
@@ -10,8 +10,8 @@ import { Pitch2D, Pitch2DHandle } from '../components/Pitch2D';
 import { pickLineup } from '../../engine/tactics';
 import { ovrAtPosition } from '../../engine/attributes';
 
-const PAUSE_TYPES = new Set(['goal', 'pen_goal', 'own_goal', 'red', 'second_yellow', 'penalty_awarded', 'pen_miss', 'pen_saved', 'injury', 'var_overturn', 'halftime', 'et_start', 'shootout_start']);
-const ICON: Partial<Record<MatchEvent['type'], string>> = { goal: '⚽', pen_goal: '⚽', own_goal: '⚽', pen_miss: '❌', pen_saved: '🧤', yellow: '🟨', second_yellow: '🟥', red: '🟥', sub: '🔁', injury: '🩹', penalty_awarded: '⚠️', var: '📺', var_overturn: '📺', post: '🪵', big_save: '🧤', save: '🧤', shootout_goal: '✅', shootout_miss: '❌', corner: '⛳', freekick: '🎯', chance_miss: '😩', shot_off: '↗', shot_blocked: '🛡', offside: '🚩', foul: '✋', halftime: '⏸', fulltime: '🏁', et_start: '⏱', added_time: '⏱' };
+const PAUSE_TYPES = new Set(['goal', 'pen_goal', 'red', 'second_yellow', 'penalty_awarded', 'pen_miss', 'pen_saved', 'injury', 'var_overturn', 'halftime', 'et_start', 'shootout_start']);
+const ICON: Partial<Record<MatchEvent['type'], string>> = { goal: '⚽', pen_goal: '⚽', pen_miss: '❌', pen_saved: '🧤', yellow: '🟨', second_yellow: '🟥', red: '🟥', sub: '🔁', injury: '🩹', penalty_awarded: '⚠️', var: '📺', var_overturn: '📺', post: '🪵', big_save: '🧤', save: '🧤', shootout_goal: '✅', shootout_miss: '❌', corner: '⛳', freekick: '🎯', chance_miss: '😩', shot_off: '↗', shot_blocked: '🛡', offside: '🚩', foul: '✋', halftime: '⏸', fulltime: '🏁', et_start: '⏱', added_time: '⏱' };
 
 const SHOT_TYPES = new Set(['goal', 'pen_goal', 'shot_off', 'chance_miss', 'post', 'save', 'big_save', 'shot_blocked', 'pen_miss', 'pen_saved']);
 const ON_TARGET = new Set(['goal', 'pen_goal', 'save', 'big_save', 'pen_saved']);
@@ -62,7 +62,7 @@ export function Match() {
           <div><h3 className="mb8">Your line-up</h3><TacticsEditor inMatch /></div>
           <Panel title={`${opp.short} expected XI`} tight>
             <div className="lineup-list" style={{ padding: '4px 12px' }}>
-              {oppXI.starters.map((id, i) => { if (id === null) return null; const p = state.players[id]; return <div key={id} className="p"><span className="num">{p.number}</span><PosTag pos={p.pos} /><span className="grow">{surname(p.name)}</span><span className="mono muted">{p.ovr}</span></div>; })}
+              {oppXI.starters.map((id) => { if (id === null) return null; const p = state.players[id]; return <div key={id} className="p"><span className="num">{p.number}</span><PosTag pos={p.pos} /><span className="grow">{surname(p.name)}</span><span className="mono muted">{p.ovr}</span></div>; })}
             </div>
             <div className="tiny muted" style={{ padding: '6px 12px' }}>{opp.tactic.formation} · rep {opp.reputation} · form {state.competitions[opp.leagueId ?? '']?.standings?.find((s) => s.clubId === opp.id)?.form.join('') || '-'}</div>
           </Panel>
@@ -104,7 +104,7 @@ function kitColors(h: { colors: [string, string] }, a: { colors: [string, string
   return [hc, ac];
 }
 
-const KEY_TYPES = new Set(['goal', 'pen_goal', 'own_goal', 'pen_miss', 'pen_saved', 'red', 'second_yellow', 'yellow', 'sub', 'injury', 'var_overturn', 'penalty_awarded', 'post', 'big_save']);
+const KEY_TYPES = new Set(['goal', 'pen_goal', 'pen_miss', 'pen_saved', 'red', 'second_yellow', 'yellow', 'sub', 'injury', 'var_overturn', 'penalty_awarded', 'post', 'big_save']);
 
 function Live() {
   const state = useGame();
@@ -134,7 +134,7 @@ function Live() {
   // react to an event at the moment it is shown (immediately in text mode, when played out in 2D)
   const reactTo = (e: MatchEvent) => {
     if (PAUSE_TYPES.has(e.type)) {
-      if (['goal', 'pen_goal', 'own_goal', 'red', 'second_yellow', 'penalty_awarded', 'injury'].includes(e.type)) { setFlash(e); setTimeout(() => setFlash(null), 2200); }
+      if (['goal', 'pen_goal', 'red', 'second_yellow', 'penalty_awarded', 'injury'].includes(e.type)) { setFlash(e); setTimeout(() => setFlash(null), 2200); }
       if (viewRef.current !== '2d') pauseUntil.current = Date.now() + (speed >= 4 ? 300 : 1800);
     }
     if (e.type === 'halftime' || e.type === 'et_start' || e.type === 'et_half' || e.type === 'et_end') { setPlaying(false); setBreakType(e.type); }
@@ -170,7 +170,7 @@ function Live() {
   const possH = Math.round(100 * sim.possession[0] / tot);
   const mom = sim.H.momentum - sim.A.momentum; // -1..1 positive = home
   // everything on the scoreboard is derived from the events already shown, so the 2D view never spoils itself
-  const goalsShown = events.filter((e) => e.type === 'goal' || e.type === 'pen_goal' || e.type === 'own_goal');
+  const goalsShown = events.filter((e) => e.type === 'goal' || e.type === 'pen_goal');
   const score: [number, number] = [goalsShown.filter((e) => e.side === 'H').length, goalsShown.filter((e) => e.side === 'A').length];
   const scorers = (side: Side) => goalsShown.filter((e) => e.side === side && e.playerId !== undefined).map((e) => `${surname(state.players[e.playerId!].name)} ${e.minute}${e.added ? '+' + e.added : ''}'${e.type === 'pen_goal' ? ' (p)' : ''}`).join(', ');
   const est = statsFromEvents(events);
@@ -295,7 +295,7 @@ function SubModal({ onClose, side }: { onClose: () => void; side: Side }) {
     <Modal title={`Substitution (${5 - t.subsUsed} remaining, ${3 - t.subWindows} windows)`} onClose={onClose} width={720}>
       {injured.length > 0 && <div className="red small mb8">🩹 {injured.map((id) => state.players[id].name).join(', ')} injured — replace now.</div>}
       <div className="grid grid2">
-        <div><div className="tiny dim bold mb8">OFF</div><div className="lineup-list">{t.onPitch.filter((o) => o.pos !== 'GK' || true).map((o) => { const p = state.players[o.id]; return <div key={o.id} className="p clickable" style={{ background: out === o.id ? '#243040' : undefined }} onClick={() => setOut(o.id)}><span className="num">{p.number}</span><PosTag pos={o.pos} /><span className="grow">{surname(p.name)}{injured.includes(o.id) ? ' 🩹' : ''}</span><span className="tiny" style={{ color: conditionColor(o.fatigue * 100) }}>{Math.round(o.fatigue * 100)}%</span><Rating v={o.rating} /></div>; })}</div></div>
+        <div><div className="tiny dim bold mb8">OFF</div><div className="lineup-list">{t.onPitch.map((o) => { const p = state.players[o.id]; return <div key={o.id} className="p clickable" style={{ background: out === o.id ? '#243040' : undefined }} onClick={() => setOut(o.id)}><span className="num">{p.number}</span><PosTag pos={o.pos} /><span className="grow">{surname(p.name)}{injured.includes(o.id) ? ' 🩹' : ''}</span><span className="tiny" style={{ color: conditionColor(o.fatigue * 100) }}>{Math.round(o.fatigue * 100)}%</span><Rating v={o.rating} /></div>; })}</div></div>
         <div><div className="tiny dim bold mb8">ON</div><div className="lineup-list">{t.bench.map((id) => { const p = state.players[id]; return <div key={id} className="p clickable" style={{ background: inn === id ? '#243040' : undefined }} onClick={() => setInn(id)}><span className="num">{p.number}</span><PosTag pos={p.pos} /><span className="grow">{surname(p.name)}</span>{outSlot && <span className="tiny muted">{ovrAtPosition(p, outSlot.pos)} at {outSlot.pos}</span>}<span className="mono muted">{p.ovr}</span></div>; })}</div></div>
       </div>
       <div className="row gap4 mt16 wrap">

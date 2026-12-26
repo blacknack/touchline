@@ -161,8 +161,8 @@ export class MatchViz {
     this.syncAgents();
     const q = <P extends Play>(p: P, ...evs: MatchEvent[]): P => { if (evs.length) p.evs = evs; p.minute = minuteLabel; this.queue.push(p); return p; };
     if (events.length === 0) { q({ kind: 'possession', side: attacking, ttl: rnd(9, 14) }); return; }
-    const isShotType = (t: string) => ['goal', 'pen_goal', 'own_goal', 'shot', 'shot_off', 'chance_miss', 'post', 'save', 'big_save', 'shot_blocked'].includes(t);
-    const outcomeOf = (t: string): Outcome => (t === 'goal' || t === 'pen_goal' || t === 'own_goal' ? 'goal' : t === 'save' ? 'save' : t === 'big_save' ? 'big_save' : t === 'post' ? 'post' : t === 'shot_blocked' ? 'blocked' : 'off');
+    const isShotType = (t: string) => ['goal', 'pen_goal', 'shot', 'shot_off', 'chance_miss', 'post', 'save', 'big_save', 'shot_blocked'].includes(t);
+    const outcomeOf = (t: string): Outcome => (t === 'goal' || t === 'pen_goal' ? 'goal' : t === 'save' ? 'save' : t === 'big_save' ? 'big_save' : t === 'post' ? 'post' : t === 'shot_blocked' ? 'blocked' : 'off');
     const st = (side: Side) => this.teamAgents(side).find((a) => a.role === 'ST')?.id ?? this.teamAgents(side).find((a) => a.role !== 'GK')?.id ?? 0;
     let i = 0;
     while (i < events.length) {
@@ -217,7 +217,7 @@ export class MatchViz {
           break;
         }
         case 'var_overturn': q({ kind: 'stoppage', ttl: 2.5, label: '📺 NO GOAL — offside', noGoal: side }, e); break;
-        case 'goal': case 'shot': case 'shot_off': case 'chance_miss': case 'post': case 'save': case 'big_save': case 'shot_blocked': case 'own_goal': {
+        case 'goal': case 'shot': case 'shot_off': case 'chance_miss': case 'post': case 'save': case 'big_save': case 'shot_blocked': {
           const rebound = !!(prev && (prev.type === 'save' || prev.type === 'big_save' || prev.type === 'post' || prev.type === 'pen_saved' || prev.type === 'shot_blocked'));
           const assister = e.type === 'goal' && e.secondaryId !== undefined ? e.secondaryId : (e.type !== 'shot_blocked' && e.type !== 'save' && e.type !== 'big_save' && Math.random() < 0.7 ? this.pickAssister(side, e.playerId) : undefined);
           q({ kind: 'shot', side, shooter: e.playerId ?? st(side), assister, outcome: outcomeOf(e.type), via: rebound ? 'rebound' : 'open', label: e.text, ttl: rebound ? 5 : 14, phase: rebound ? 'delivered' : 'build' }, e);
@@ -249,7 +249,7 @@ export class MatchViz {
   private commit(p: Play) {
     if (!p.evs) return;
     for (const e of p.evs) {
-      if ((e.type === 'goal' || e.type === 'pen_goal' || e.type === 'own_goal') && e.side) this.score[e.side === 'H' ? 0 : 1]++;
+      if ((e.type === 'goal' || e.type === 'pen_goal') && e.side) this.score[e.side === 'H' ? 0 : 1]++;
       if (e.type === 'added_time' || (e.type === 'commentary' && e.text.length < 64)) this.setLabel(e.text, 'info', 3);
       this.onEvent?.(e);
     }

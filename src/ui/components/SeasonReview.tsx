@@ -1,4 +1,3 @@
-import React from 'react';
 import { SeasonReview } from '../../engine/types';
 import { useGame } from '../store';
 import { Modal, ClubName } from './common';

@@ -26,7 +26,7 @@ export interface MatchPlayer {
 const NO_DUTY: Record<Duty, number> = { shooter: 0, header: 0, longshot: 0, creator: 0, dribbler: 0, assister: 0, tackler: 0, blocker: 0 };
 
 /** Events that outlive the match for fixtures the user isn't watching ('var' also counts towards added time). */
-export const KEY_EVENTS = new Set<EventType>(['goal', 'pen_goal', 'pen_miss', 'pen_saved', 'own_goal', 'yellow', 'second_yellow', 'red', 'injury', 'sub', 'penalty_awarded', 'var_overturn', 'shootout_goal', 'shootout_miss', 'et_start', 'halftime', 'fulltime']);
+export const KEY_EVENTS = new Set<EventType>(['goal', 'pen_goal', 'pen_miss', 'pen_saved', 'yellow', 'second_yellow', 'red', 'injury', 'sub', 'penalty_awarded', 'var_overturn', 'shootout_goal', 'shootout_miss', 'et_start', 'halftime', 'fulltime']);
 const ADDS_TIME = new Set<EventType>(['goal', 'pen_goal', 'sub', 'injury', 'yellow', 'red', 'var', 'penalty_awarded']);
 
 export interface TeamState {

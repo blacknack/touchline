@@ -4,7 +4,6 @@ type Ctx = { p?: string; a?: string; team?: string; opp?: string; gk?: string; d
 
 const T: Record<string, string[]> = {
   kickoff: ['We are underway at {venue}!', 'The referee blows his whistle and we\'re off.', 'Kick-off! {team} get us started.'],
-  secondhalf: ['The second half is underway.', 'Back out for the second period.', 'We\'re back under way for the second 45.'],
   halftime: ['Half-time. {score}.', 'The referee brings the first half to a close. {score}.'],
   fulltime: ['Full-time! It finishes {score}.', 'That\'s the final whistle. {score}.', 'It\'s all over. {score}.'],
   goal: [
@@ -28,7 +27,6 @@ const T: Record<string, string[]> = {
   pen_goal: ['GOAL! {p} sends {gk} the wrong way from the spot. {score}', '{p} steps up... and buries the penalty! {score}', 'Cool as you like — {p} converts the penalty. {score}'],
   pen_miss: ['{p} blazes the penalty over the bar! What a let-off for {opp}!', 'Off the post! {p} can\'t believe it — the penalty comes back off the woodwork.'],
   pen_saved: ['SAVED! {gk} guesses right and keeps out {p}\'s penalty!', 'Penalty saved! {gk} is the hero, diving low to his left to deny {p}.'],
-  own_goal: ['Oh no! {p} turns it into his own net! {score}', 'Own goal! {p} diverts the cross past his own keeper. {score}'],
   penalty_awarded: ['PENALTY to {team}! {d} brings down {p} in the box and the referee points to the spot.', 'The referee points to the spot! {p} was clipped by {d}. Penalty to {team}.', 'Handball! Penalty to {team} after {d} blocks it with his arm.'],
   save: ['{gk} gets down well to save from {p}.', 'Good stop by {gk} to deny {p}.', '{p} works {gk}, who gathers.', '{p} tests {gk} from the edge of the box — held.'],
   big_save: ['WHAT A SAVE! {gk} somehow claws {p}\'s effort away!', 'Brilliant from {gk}! He denies {p} from point-blank range.', 'How has that stayed out?! {gk} with a stunning reflex save from {p}.'],
@@ -36,7 +34,6 @@ const T: Record<string, string[]> = {
   shot_blocked: ['{p}\'s shot is blocked by {d}.', '{d} throws himself in the way to block {p}\'s effort.', 'Blocked! {d} denies {p}.'],
   post: ['OFF THE POST! {p} is denied by the woodwork!', '{p} rattles the crossbar! So close for {team}.', 'The post! {p}\'s effort beats {gk} but not the upright.'],
   chance_miss: ['{p} should have scored there! He miscues from eight yards out.', 'Big chance wasted by {p}!', '{p} gets it all wrong with the goal gaping.'],
-  big_chance: ['{team} building an attack down the flank... {a} looks for {p}...', '{a} slides a ball through for {p}!'],
   corner: ['Corner to {team}.', '{team} win a corner.', 'Deflected behind for a {team} corner.'],
   freekick: ['Free kick to {team} in a dangerous position after {d} fouls {p}.', '{d} brings down {p}. Free kick, {team}, about 25 yards out.'],
   offside: ['{p} is flagged offside.', 'The flag goes up against {p}.', 'Offside, {p}. Marginal.'],
@@ -57,8 +54,6 @@ const T: Record<string, string[]> = {
   added_time: ['{min} minutes of added time.', 'The board goes up: {min} added minutes.'],
   var: ['VAR check in progress...', 'The referee is going to the monitor.'],
   var_overturn: ['VAR overturns the decision! No goal.', 'The goal is ruled out after a VAR review — offside in the build-up.'],
-  var_confirm: ['VAR confirms — the goal stands!', 'After review, the on-field decision stands.'],
-  hitpost_goal: [],
 };
 
 /** Each line split into alternating literal text and context keys */

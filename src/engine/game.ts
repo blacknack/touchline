@@ -14,9 +14,9 @@ export function createGame(seed: number, clubId: number, managerName: string): G
     manager: { name: managerName, clubId, reputation: 40, history: [], seasonsInCharge: 0, unemployed: false },
     players: world.players, clubs: world.clubs, competitions: {}, fixtures: {}, news: [], offers: [], transfers: [], honours: [], awards: [],
     nextId: { player: world.nextPlayerId, fixture: 1, news: 1, offer: 1 },
-    transferWindowOpen: true, scoutedIds: [], shortlist: [], lastMatchResult: null, pendingUserFixture: null,
-    stats: { seasonsPlayed: 0, matchesPlayed: 0 }, euroCoefficients: {}, lastSeasonTables: {}, lastCupResults: {}, freeAgents: [], jobOffers: [], weekTraining: 0,
-    options: { autoSubs: true, matchSpeed: 3, showCommentary: true },
+    transferWindowOpen: true, shortlist: [], lastMatchResult: null, pendingUserFixture: null,
+    stats: { seasonsPlayed: 0, matchesPlayed: 0 }, euroCoefficients: {}, lastSeasonTables: {}, lastCupResults: {}, freeAgents: [],
+    options: { autoSubs: true, matchSpeed: 3 },
   };
   for (const n of Object.values(NATIONS)) if (n.uefa) state.euroCoefficients[n.code] = n.coefficient;
   const club = state.clubs[clubId];

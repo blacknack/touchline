@@ -201,7 +201,7 @@ export function repairLineup(club: Club, players: Record<number, Player>, compId
 }
 
 /** AI chooses a tactic based on squad & opponent strength */
-export function aiTactic(club: Club, players: Record<number, Player>, strengthDiff: number, rng: () => number): Tactic {
+export function aiTactic(club: Club, strengthDiff: number, rng: () => number): Tactic {
   const t: Tactic = { ...club.tactic };
   if (strengthDiff > 8) t.mentality = rng() < 0.5 ? 'attacking' : 'balanced';
   else if (strengthDiff < -8) t.mentality = rng() < 0.6 ? 'defensive' : 'balanced';
@@ -209,7 +209,6 @@ export function aiTactic(club: Club, players: Record<number, Player>, strengthDi
   if (strengthDiff < -12) { t.counter = true; t.line = 'deep'; t.pressing = 'low'; }
   else if (strengthDiff > 10) { t.pressing = 'high'; t.line = 'high'; t.counter = false; }
   else { t.pressing = 'medium'; t.line = 'normal'; t.counter = rng() < 0.3; }
-  void players;
   return t;
 }
 

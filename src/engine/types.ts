@@ -115,7 +115,6 @@ export interface Player {
   joinedDay: number;
   unhappy: number;      // 0-100 grievance
   preferredFoot: 'L' | 'R';
-  traits: string[];
 }
 
 export interface Tactic {
@@ -164,7 +163,6 @@ export interface Club {
   honours: { season: string; compId: string; compName: string }[];
   rivals: number[];
   generatedSquad: boolean;
-  seasonPoints?: number;
   coefficient: number;     // uefa-like coefficient accumulating from European results
   training: TrainingFocus;
 }
@@ -179,7 +177,6 @@ export interface CupStage {
   neutral: boolean;
   entrants?: number[];     // ids entering at this stage (for staggered entry)
   extraTime: boolean;
-  replays: boolean;        // unused
   day: number;             // scheduled day (first leg)
   day2?: number;           // second leg
   drawn: boolean;
@@ -193,7 +190,6 @@ export interface Competition {
   short: string;
   type: CompType;
   nation: string | null; // ISO-3 or null for UEFA
-  level: number;         // league tier
   teams: number[];
   // league
   standings?: Standing[];
@@ -201,8 +197,6 @@ export interface Competition {
   // league-phase (euro) — standings + knockouts
   stages?: CupStage[];
   currentStage?: number;
-  // qualification info for leagues
-  promotion?: number;     // slots promoted (for tier 2)
   relegation?: number;
   winnerId?: number | null;
   runnerUpId?: number | null;
@@ -226,13 +220,13 @@ export interface Standing {
 }
 
 export type EventType =
-  | 'kickoff' | 'halftime' | 'secondhalf' | 'fulltime' | 'et_start' | 'et_half' | 'et_end'
-  | 'goal' | 'pen_goal' | 'pen_miss' | 'pen_saved' | 'own_goal' | 'header_goal' | 'fk_goal' | 'longshot_goal'
-  | 'shot' | 'shot_off' | 'shot_blocked' | 'save' | 'big_save' | 'post' | 'chance_miss' | 'big_chance'
+  | 'kickoff' | 'halftime' | 'fulltime' | 'et_start' | 'et_half' | 'et_end'
+  | 'goal' | 'pen_goal' | 'pen_miss' | 'pen_saved'
+  | 'shot' | 'shot_off' | 'shot_blocked' | 'save' | 'big_save' | 'post' | 'chance_miss'
   | 'corner' | 'freekick' | 'penalty_awarded' | 'offside' | 'foul'
   | 'yellow' | 'second_yellow' | 'red' | 'injury' | 'sub' | 'var' | 'var_overturn'
   | 'shootout_goal' | 'shootout_miss' | 'shootout_start' | 'shootout_end'
-  | 'momentum' | 'tactic' | 'commentary' | 'added_time';
+  | 'tactic' | 'commentary' | 'added_time';
 
 export interface MatchEvent {
   minute: number;
@@ -388,7 +382,6 @@ export interface GameState {
   awards: Award[];
   nextId: { player: number; fixture: number; news: number; offer: number };
   transferWindowOpen: boolean;
-  scoutedIds: number[];
   shortlist: number[];
   lastMatchResult: number | null; // fixture id of user's last match
   pendingUserFixture: number | null;
@@ -397,9 +390,7 @@ export interface GameState {
   lastSeasonTables: Record<string, number[]>; // compId -> ordered club ids
   lastCupResults: Record<string, { winner: number | null; finalist: number | null }>;
   freeAgents: number[];
-  jobOffers: { clubId: number; day: number }[];
-  weekTraining: number;
-  options: { autoSubs: boolean; matchSpeed: number; showCommentary: boolean; matchView?: 'text' | '2d' };
+  options: { autoSubs: boolean; matchSpeed: number; matchView?: 'text' | '2d' };
   seasonReview?: SeasonReview | null;
 }
 
@@ -423,7 +414,6 @@ export interface SeasonReview {
 export interface Nation {
   code: string;
   name: string;
-  adj: string;      // demonym
   flag: string;     // emoji
   uefa: boolean;
   coefficient: number;

@@ -1,4 +1,3 @@
-import React from 'react';
 import { useGame } from '../store';
 import { Panel, PlayerLink, PosTag } from '../components/common';
 import { fmtMoney } from '../util';

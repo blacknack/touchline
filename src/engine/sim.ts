@@ -33,8 +33,8 @@ export function buildMatchOptions(state: GameState, f: Fixture, userSide: 'H' | 
   const rng = new RNG(hashString(`${state.seed}-${f.id}-tac`));
   const homeLineup = userSide === 'H' && userLineup ? userLineup : pickLineup(home, state.players, f.compId, { rotate: rotationFor(state, home, f) });
   const awayLineup = userSide === 'A' && userLineup ? userLineup : pickLineup(away, state.players, f.compId, { rotate: rotationFor(state, away, f) });
-  const homeTactic = userSide === 'H' && userTactic ? userTactic : aiTactic(home, state.players, sh - sa, () => rng.next());
-  const awayTactic = userSide === 'A' && userTactic ? userTactic : aiTactic(away, state.players, sa - sh, () => rng.next());
+  const homeTactic = userSide === 'H' && userTactic ? userTactic : aiTactic(home, sh - sa, () => rng.next());
+  const awayTactic = userSide === 'A' && userTactic ? userTactic : aiTactic(away, sa - sh, () => rng.next());
   let aggregate: [number, number] | undefined;
   if (f.leg === 2 && f.aggregateOf !== undefined) {
     const first = state.fixtures[f.aggregateOf];

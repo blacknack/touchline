@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from 'idb-keyval';
-import { GameState, Fixture, Tactic, Lineup, MatchResult, Pos } from '../engine/types';
+import { GameState, Fixture, Tactic, Lineup, MatchResult } from '../engine/types';
 import { createGame } from '../engine/game';
 import { advanceDay, finishDay, applyResult, buildMatchOptions, StopReason, nextUserFixture } from '../engine/sim';
 import { MatchSim } from '../engine/match/engine';
@@ -8,7 +8,7 @@ import { repairLineup } from '../engine/tactics';
 import { makeOffer, completeTransfer, releasePlayer, offerContract } from '../engine/transfers';
 import { addNews } from '../engine/season';
 
-export type Screen = 'start' | 'home' | 'squad' | 'tactics' | 'fixtures' | 'competitions' | 'transfers' | 'finances' | 'club' | 'stats' | 'history' | 'match' | 'player' | 'inbox' | 'staff';
+export type Screen = 'start' | 'home' | 'squad' | 'tactics' | 'fixtures' | 'competitions' | 'transfers' | 'finances' | 'club' | 'stats' | 'history' | 'match' | 'player' | 'inbox';
 
 export interface SaveMeta { slot: string; manager: string; club: string; season: string; day: number; savedAt: number; }
 
@@ -21,7 +21,6 @@ interface Store {
   selectedComp: string | null;
   selectedFixture: number | null;
   advancing: boolean;
-  advanceLog: string[];
   sim: MatchSim | null;
   matchPhase: 'pre' | 'live' | 'post';
   lastResult: MatchResult | null;
@@ -42,7 +41,6 @@ interface Store {
   startMatch: (auto?: boolean) => void;
   endMatch: () => void;
   finishMatchDay: () => void;
-  bump: () => void;
   save: (slot?: string) => Promise<void>;
   load: (slot: string) => Promise<boolean>;
   listSaves: () => Promise<SaveMeta[]>;
@@ -69,7 +67,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const useStore = create<Store>((set, get) => ({
   state: null, screen: 'start', prevScreen: 'home', selectedPlayer: null, selectedClub: null, selectedComp: null, selectedFixture: null,
-  advancing: false, advanceLog: [], sim: null, matchPhase: 'pre', lastResult: null, tick: 0, saveSlot: 'slot1', toast: null, storageOk: null, saveModal: false,
+  advancing: false, sim: null, matchPhase: 'pre', lastResult: null, tick: 0, saveSlot: 'slot1', toast: null, storageOk: null, saveModal: false,
 
   newGame: (seed, clubId, manager) => {
     const state = createGame(seed, clubId, manager);
@@ -82,12 +80,11 @@ export const useStore = create<Store>((set, get) => ({
   openComp: (id) => set((st) => ({ selectedComp: id, prevScreen: st.screen, screen: 'competitions' })),
   openFixture: (id) => set((st) => ({ selectedFixture: id, prevScreen: st.screen, screen: 'fixtures' })),
   back: () => set((st) => ({ screen: st.prevScreen === 'player' || st.prevScreen === 'start' ? 'home' : st.prevScreen })),
-  bump: () => set({ tick: Date.now() }),
 
   continueDays: async (opts = {}) => {
     const { state } = get();
     if (!state || get().advancing) return;
-    set({ advancing: true, advanceLog: [] });
+    set({ advancing: true });
     let stop: StopReason = null;
     let days = 0;
     const maxDays = opts.days ?? 400;
@@ -132,10 +129,9 @@ export const useStore = create<Store>((set, get) => ({
   finishMatchDay: () => {
     const { state } = get();
     if (!state) return;
-    const stop = finishDay(state);
+    finishDay(state);
     set({ sim: null, matchPhase: 'pre', screen: 'home', tick: Date.now() });
     void get().save();
-    void stop;
   },
 
   save: async (slot) => {
@@ -231,4 +227,3 @@ export function useGame(): GameState {
   return s;
 }
 export const nextFixtureFor = (state: GameState): Fixture | undefined => nextUserFixture(state);
-export type { Pos };

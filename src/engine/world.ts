@@ -1,4 +1,4 @@
-import { Club, GameState, Player, Pos, ALL_POS, emptyStats } from './types';
+import { Club, GameState, Player, Pos, ALL_POS } from './types';
 import { RNG, hashString, clamp } from './rng';
 import { ClubDef, P } from './data/schema';
 import { ENG } from './data/players/eng';
@@ -58,7 +58,6 @@ export function makePlayer(
     number: 0, morale: rng.int(60, 82), condition: 100, sharpness: rng.int(80, 100), injury: null, suspension: {}, yellowsInComp: {},
     form: [], stats: {}, career: [], regen, loanFrom: null, transferListed: false, joinedDay: day - rng.int(0, 1500), unhappy: 0,
     preferredFoot: pos === 'LB' || pos === 'LW' ? (rng.chance(0.7) ? 'L' : 'R') : rng.chance(0.25) ? 'L' : 'R',
-    traits: [],
   };
 }
 
