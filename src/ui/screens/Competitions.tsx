@@ -45,6 +45,7 @@ function LeagueTable({ comp }: { comp: Competition }) {
   const n = rows.length;
   const zone = (i: number) => {
     if (comp.type === 'euro') return i < 8 ? '#1f3a2a' : i < 24 ? '#2a2f1a' : '#331e1e';
+    if (comp.id.endsWith('2')) return i < 3 ? '#1f3a2a' : undefined; // second division
     const nat = comp.nation;
     const ucl = nat === 'FRA' ? 3 : 4, uel = ucl + 1, uecl = uel + 1;
     if (i < ucl) return '#1f3a2a'; if (i < uel) return '#1f2f3a'; if (i < uecl) return '#2a2f1a';
@@ -68,7 +69,7 @@ function LeagueTable({ comp }: { comp: Competition }) {
           </tbody>
         </table>
       </div>
-      <div className="tiny dim" style={{ padding: '6px 12px' }}>{comp.type === 'euro' ? 'Top 8 straight to the round of 16 · 9–24 into the knockout play-offs · 25–36 eliminated' : 'Green: Champions League · Blue: Europa League · Yellow: Conference League · Red: relegation'}</div>
+      <div className="tiny dim" style={{ padding: '6px 12px' }}>{comp.type === 'euro' ? 'Top 8 straight to the round of 16 · 9–24 into the knockout play-offs · 25–36 eliminated' : comp.id.endsWith('2') ? 'Green: promotion' : 'Green: Champions League · Blue: Europa League · Yellow: Conference League · Red: relegation'}</div>
     </Panel>
   );
 }

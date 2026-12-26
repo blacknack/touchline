@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useStore } from './ui/store';
-import { Layout } from './ui/Layout';
+import { Layout, CLUB_SCREENS } from './ui/Layout';
+import { managedClubId } from './engine/squads';
 import { Start } from './ui/screens/Start';
 import { Home } from './ui/screens/Home';
 import { Squad } from './ui/screens/Squad';
@@ -19,10 +20,10 @@ export default function App() {
   const screen = useStore((s) => s.screen);
   const state = useStore((s) => s.state);
   const toast = useStore((s) => s.toast);
-  useEffect(() => { document.title = state ? `Touchline — ${state.clubs[state.manager.clubId].name}` : 'Touchline Manager'; }, [state, screen]);
+  useEffect(() => { document.title = state && managedClubId(state) ? `Touchline — ${state.clubs[state.manager.clubId].name}` : 'Touchline Manager'; }, [state, screen]);
   if (!state || screen === 'start') return <><Start />{toast && <div className="toast">{toast}</div>}</>;
   const body = (() => {
-    switch (screen) {
+    switch (!managedClubId(state) && CLUB_SCREENS.includes(screen) ? 'home' : screen) {
       case 'home': case 'inbox': return <Home />;
       case 'squad': return <Squad />;
       case 'tactics': return <Tactics />;

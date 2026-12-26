@@ -39,7 +39,7 @@ npm run build:single   # -> dist-single/index.html
 - **Squad & tactics**: 12 formations, drag-and-drop pitch, roles (captain, penalties, free kicks, corners), condition/sharpness/morale, training focus.
 - **Transfers**: search and shortlist, bids with counter-offers, player willingness (wages, reputation, playing time, rivalries), loans, free agents, contract negotiations, transfer listing and releases, AI clubs buying and selling all season, transfer windows and deadline day.
 - **Finances**: gate receipts, broadcasting, commercial income, wages, prize money, European bonuses, board-set budgets.
-- **Careers**: development curves by age and potential, monthly training, youth intake, retirements, expiring contracts, honours, awards (Ballon d'Or, Golden Boy, Golden Boot, Golden Glove, players of the month/season, top scorers), promotion/relegation, coefficient-based European qualification (including the two European Performance Spots), board confidence and sackings with job offers.
+- **Careers**: development curves by age and potential, monthly training, youth intake, retirements, expiring contracts, honours, awards (Ballon d'Or, Golden Boy, Golden Boot, Golden Glove, players of the month/season, top scorers), promotion/relegation, coefficient-based European qualification (including the two European Performance Spots), board confidence and sackings with job offers. If your club goes down, you play on in its second division (Championship, Segunda, 2. Bundesliga, Serie B or Ligue 2) and can win promotion back.
 
 ## Editing the data
 
@@ -63,7 +63,7 @@ npx tsx scripts/viztest.ts 6  # stress-test the 2D match visualisation headlessl
 ## Tests
 
 ```bash
-npm test               # about 25 seconds
+npm test               # under a minute
 RUNS=20 npm test       # more random careers
 ```
 

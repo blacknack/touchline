@@ -4,7 +4,7 @@ import { ATTR_KEYS, GK_KEYS, POS_WEIGHTS, attrsChanged, calcOverall, calcValue, 
 import { generatePlayer } from './world';
 import { addNews } from './season';
 import { contractDemand } from './transfers';
-import { fillSquads, joinClub, leaveClub, makeFreeAgent } from './squads';
+import { fillSquads, joinClub, leaveClub, makeFreeAgent, managedClubId } from './squads';
 
 const PHYS: AttrKey[] = ['pace', 'acceleration', 'stamina', 'agility', 'jumping', 'balance', 'strength'];
 const MENTAL: AttrKey[] = ['positioning', 'vision', 'composure', 'decisions', 'anticipation', 'leadership', 'workRate'];
@@ -80,7 +80,7 @@ export function retirements(state: GameState) {
   for (const p of retired) {
     const club = p.clubId !== null ? state.clubs[p.clubId] : null;
     leaveClub(state, p);
-    if (club?.id === state.manager.clubId || p.ovr >= 82) addNews(state, { category: 'general', title: `${p.name} retires`, body: `${p.name} (${state.seasonYear + 1 - p.born}) has announced his retirement from football${club ? ` after his spell at ${club.name}` : ''}.`, playerId: p.id });
+    if (club?.id === managedClubId(state) || p.ovr >= 82) addNews(state, { category: 'general', title: `${p.name} retires`, body: `${p.name} (${state.seasonYear + 1 - p.born}) has announced his retirement from football${club ? ` after his spell at ${club.name}` : ''}.`, playerId: p.id });
     delete state.players[p.id];
   }
 }
@@ -95,19 +95,19 @@ export function contractExpiry(state: GameState) {
     if (p.loanFrom !== null) { leaveClub(state, p); joinClub(state, p, state.clubs[p.loanFrom]); p.loanFrom = null; }
     if (p.contractEnd > expiringYear) continue;
     const club = state.clubs[p.clubId];
-    if (club.id !== state.manager.clubId) {
+    if (club.id !== managedClubId(state)) {
       const squad = club.players.map((id) => state.players[id]).filter(Boolean);
       const avg = squad.reduce((s, x) => s + x.ovr, 0) / Math.max(1, squad.length);
       const age = expiringYear - p.born;
       if (p.ovr >= avg - 5 && age <= 33 && rng.chance(0.75)) { const d = contractDemand(state, p); p.wage = d.wage; p.contractEnd = expiringYear + d.years; continue; }
     }
     makeFreeAgent(state, p);
-    if (club.id === state.manager.clubId) addNews(state, { category: 'contract', title: `${p.name} leaves on a free`, body: `${p.name}'s contract has expired and he has left ${club.name}.`, playerId: p.id, important: true });
+    if (club.id === managedClubId(state)) addNews(state, { category: 'contract', title: `${p.name} leaves on a free`, body: `${p.name}'s contract has expired and he has left ${club.name}.`, playerId: p.id, important: true });
   }
   // AI clubs sign free agents to fill squads
   const fas = state.freeAgents.map((id) => state.players[id]).filter(Boolean).sort((a, b) => b.ovr - a.ovr);
   for (const c of Object.values(state.clubs)) {
-    if (c.id === state.manager.clubId) continue;
+    if (c.id === managedClubId(state)) continue;
     while (c.players.length < 21 && fas.length && fas[0].ovr >= c.reputation * 0.55) {
       const p = fas.shift()!;
       leaveClub(state, p); joinClub(state, p, c);
@@ -132,7 +132,7 @@ export function youthIntake(state: GameState) {
       joinClub(state, p, c);
       names.push(`${p.name} (${p.pos}, ${p.ovr}/${p.pot})`);
     }
-    if (c.id === state.manager.clubId) addNews(state, { category: 'youth', title: 'Youth intake', body: `The academy has promoted ${n} players to the first-team squad: ${names.join(', ')}.`, important: true });
+    if (c.id === managedClubId(state)) addNews(state, { category: 'youth', title: 'Youth intake', body: `The academy has promoted ${n} players to the first-team squad: ${names.join(', ')}.`, important: true });
   }
   fillSquads(state, rng);
 }

@@ -1,6 +1,7 @@
 import { Fixture, GameState, MatchResult } from './types';
 import { leagueOrder } from './competitions';
 import { addNews } from './season';
+import { managedClubId } from './squads';
 import { clamp } from './rng';
 
 export function ticketPrice(rep: number): number { return Math.round(18 + rep * 0.55); }
@@ -29,7 +30,8 @@ export function weeklyFinance(state: GameState) {
     const commercial = Math.pow(c.reputation / 100, 3) * 5e6 + c.capacity * 3;
     c.balance += leagueTv + commercial - wages;
   }
-  const mine = state.clubs[state.manager.clubId];
+  const mine = state.clubs[managedClubId(state)];
+  if (!mine) return;
   const wages = mine.players.reduce((s, id) => s + (state.players[id]?.wage ?? 0), 0);
   if (wages > mine.wageBudget * 1.15 && state.day % 28 < 7) addNews(state, { category: 'finance', title: 'Wage bill over budget', body: `The weekly wage bill (€${wages.toLocaleString()}) exceeds the board's budget of €${mine.wageBudget.toLocaleString()}. Consider moving players on.`, important: false });
 }

@@ -4,6 +4,7 @@ import { createGame } from '../src/engine/game';
 import { MatchSim } from '../src/engine/match/engine';
 import { StopReason, advanceDay, applyResult, buildMatchOptions, finishDay } from '../src/engine/sim';
 import { FORMATION_NAMES, repairLineup } from '../src/engine/tactics';
+import { takeJob } from '../src/engine/jobs';
 import { askingPrice, makeOffer, offerContract, releasePlayer, settleOffer, wageDemand } from '../src/engine/transfers';
 import { GameState } from '../src/engine/types';
 
@@ -32,11 +33,13 @@ function day(state: GameState): StopReason {
 }
 
 /** Something a manager might do between matches */
-export const action = fc.record({ kind: fc.constantFrom('bid', 'bid', 'loan', 'settle', 'settle', 'settle', 'renew', 'renew', 'release', 'list', 'train', 'tactic', 'lineup'), n: fc.nat(1e6), m: fc.nat(1e6), x: fc.double({ min: 0.5, max: 2, noNaN: true }) });
+export const action = fc.record({ kind: fc.constantFrom('bid', 'bid', 'loan', 'settle', 'settle', 'settle', 'renew', 'renew', 'release', 'list', 'train', 'tactic', 'lineup', 'crisis', 'deduct'), n: fc.nat(1e6), m: fc.nat(1e6), x: fc.double({ min: 0.5, max: 2, noNaN: true }) });
 export type Action = typeof action extends fc.Arbitrary<infer T> ? T : never;
 
 export function act(state: GameState, { kind, n, m, x }: Action) {
-  const club = state.clubs[state.manager.clubId], at = <T>(list: T[], i: number): T => list[i % list.length];
+  const at = <T>(list: T[], i: number): T => list[i % list.length];
+  if (state.manager.unemployed) { if (n % 3) takeJob(state, at(state.jobOffers, n).clubId); return; }
+  const club = state.clubs[state.manager.clubId];
   const own = state.players[at(club.players, n)];
   switch (kind) {
     case 'bid': case 'loan': {
@@ -47,6 +50,8 @@ export function act(state: GameState, { kind, n, m, x }: Action) {
     case 'settle': if (state.offers.length) settleOffer(state, state.offers[state.offers.length - 1 - (n % Math.min(8, state.offers.length))].id); break;
     case 'renew': offerContract(state, own.id, Math.round(own.wage * x) + 500, 1 + (m % 5)); break;
     case 'release': if (club.players.length > 20) releasePlayer(state, own.id); break;
+    case 'crisis': club.boardConfidence = 0; break; // results so bad the board may act
+    case 'deduct': { const row = state.competitions[club.leagueId!]?.standings?.find((s) => s.clubId === club.id); if (row) row.deduction = 100; break; } // and points so few the club goes down
     case 'list': own.transferListed = !own.transferListed; break;
     case 'train': club.training = at(['balanced', 'attacking', 'defending', 'physical', 'technical', 'tactical', 'setpieces', 'rest'] as const as any, n); break;
     case 'tactic': club.tactic = { ...club.tactic, formation: at(FORMATION_NAMES, n), mentality: at(['defensive', 'balanced', 'attacking'] as const as any, m) }; break;

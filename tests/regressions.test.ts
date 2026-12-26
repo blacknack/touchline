@@ -5,15 +5,17 @@ import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { dayToDate } from '../src/engine/attributes';
 import { contractExpiry, developPlayer } from '../src/engine/development';
+import { leagueOrder } from '../src/engine/competitions';
 import { createGame, migrate } from '../src/engine/game';
 import { RNG } from '../src/engine/rng';
 import { calendarFor, startSeason } from '../src/engine/season';
-import { applyResult, simulateAIFixture } from '../src/engine/sim';
+import { applyResult, nextUserFixture, seasonRollover, simulateAIFixture } from '../src/engine/sim';
+import { takeJob } from '../src/engine/jobs';
 import { canSpare, fillSquads, makeFreeAgent } from '../src/engine/squads';
 import { completeTransfer, makeOffer, offerContract, processOffersAI, releasePlayer, settleOffer, weeklyTransfers } from '../src/engine/transfers';
 import { Club, GameState, Player } from '../src/engine/types';
 import { generatePlayer } from '../src/engine/world';
-import { violations } from './invariants';
+import { unfinished, violations } from './invariants';
 import { digest, newGame, playDay } from './play';
 
 const template = createGame(5, 1, 'Test');
@@ -215,4 +217,100 @@ test('saves from before these fixes load into a consistent game', async () => {
     playDay(s);
     ok(s);
   }), quick);
+});
+
+const rowOf = (s: GameState, c: Club) => s.competitions[c.leagueId!].standings!.find((r) => r.clubId === c.id)!;
+/** Straight to the summer, leaving the season's games unplayed */
+function skipSeason(s: GameState) {
+  s.day = calendarFor(s).seasonEnd;
+  seasonRollover(s);
+}
+/** Twelve drawn games and no confidence left: the next board meeting is the last */
+function doom(s: GameState) {
+  const row = rowOf(s, user(s));
+  Object.assign(row, { p: 12, d: 12, pts: 12 });
+  user(s).boardConfidence = 0;
+  for (let day = 0; !s.manager.unemployed; day++) { assert.ok(day < 8, 'still in the job a week later'); playDay(s); }
+}
+
+test('a sacked manager is offered jobs, the old club carries on without them, and any offer can be taken up', async () => {
+  await fc.assert(fc.property(pick, pick, (i, j) => {
+    const clubs = clubsOf(template).filter((c) => c.tier === 1 && template.competitions[c.leagueId!]);
+    const s = createGame(5, at(clubs, i).id, 'Test'), old = user(s);
+    const theirs = squadOf(s, old)[0];
+    const bid = makeOffer(s, squadOf(s, at(clubs, i + 1))[0].id, old.id, 1e6, 1000, 3);
+    const open = { ...bid, id: 999, status: 'accepted' as const, day: s.day + 7 };
+    s.offers.push(open);
+    doom(s);
+    assert.equal(open.status, 'withdrawn');
+    assert.ok(s.jobOffers.length === 3 && !s.jobOffers.some((o) => o.clubId === old.id));
+    assert.equal(nextUserFixture(s), undefined);
+    assert.equal(s.manager.history.at(-1)!.sacked, true);
+    releasePlayer(s, theirs.id);
+    assert.equal(theirs.clubId, old.id);
+    assert.equal(offerContract(s, theirs.id, 1e6, 3).ok, false);
+    assert.equal(takeJob(s, old.id), false);
+    for (let day = 0; day < 40; day++) playDay(s);
+    ok(s);
+    const { clubId } = at(s.jobOffers, j);
+    assert.equal(takeJob(s, clubId), true);
+    assert.equal(takeJob(s, clubId), false);
+    assert.equal(s.manager.clubId, clubId);
+    assert.ok(nextUserFixture(s));
+    for (let day = 0; day < 10; day++) playDay(s);
+    ok(s);
+  }), { numRuns: 4 });
+});
+
+test('a relegated manager plays a whole second-division season, Europe and all, and can come back up', () => {
+  for (const nation of ['ENG', 'ESP', 'GER', 'ITA', 'FRA']) {
+    const top = `${nation}1`, id = clubsOf(template).find((c) => c.leagueId === top)!.id;
+    const s = createGame(5, id, 'Test'), club = user(s), size = clubsOf(s).filter((c) => c.leagueId === top).length;
+    rowOf(s, club).deduction = 500;
+    s.competitions[`${nation}_${nation === 'ENG' ? 'FAC' : nation === 'ESP' ? 'CDR' : nation === 'GER' ? 'POK' : nation === 'ITA' ? 'CIT' : 'CDF'}`].winnerId = id;
+    skipSeason(s);
+    const league = s.competitions[`${nation}2`];
+    assert.ok(club.tier === 2 && league?.teams.includes(id), `${nation}: relegated into a league`);
+    assert.ok(Object.values(s.competitions).some((c) => c.type === 'euro' && c.teams.includes(id)), 'in Europe as cup holders');
+    ok(s);
+    while (s.day !== calendarFor(s).seasonEnd) playDay(s);
+    assert.deepEqual(unfinished(s), []);
+    const n = league.teams.length;
+    for (const row of league.standings!) assert.equal(row.p, 2 * (n - 1), `${nation}2 games`);
+    for (const team of league.teams) {
+      const days = Object.values(s.fixtures).filter((f) => f.homeId === team || f.awayId === team).map((f) => f.day).sort((a, b) => a - b);
+      days.forEach((d, i) => assert.ok(i === 0 || d - days[i - 1] > 1, `${s.clubs[team].name} play on ${days[i - 1]} and ${d}`));
+    }
+    rowOf(s, club).deduction = -500;
+    const squad = [...club.players], top3 = leagueOrder(league, s.clubs).slice(0, 3);
+    assert.equal(top3[0], id);
+    seasonRollover(s);
+    assert.deepEqual(top3.map((c) => s.clubs[c].leagueId), [top, top, top], 'the top three of the table go up');
+    assert.ok((club.tier as number) === 1 && club.leagueId === top && s.competitions[top].teams.includes(id), `${nation}: promoted`);
+    assert.ok(!s.competitions[`${nation}2`], 'no second division once back up');
+    assert.equal(clubsOf(s).filter((c) => c.leagueId === top).length, size);
+    // the board hands over money; nobody signs players behind the manager's back
+    assert.ok(club.transferBudget >= 25e6);
+    for (const pid of club.players) assert.ok(squad.includes(pid) || s.seasonYear - s.players[pid].born <= 19, `${s.players[pid].name} signed for the user`);
+    ok(s);
+  }
+});
+
+test('saves stuck by a sacking or a relegation get offers or a league on loading', () => {
+  const old = (s: GameState) => { delete (s as Partial<GameState>).jobOffers; s.version = 2; return migrate(JSON.parse(JSON.stringify(s))); };
+  const sacked = fresh();
+  sacked.manager.unemployed = true;
+  const a = old(sacked);
+  assert.equal(a.jobOffers.length, 3);
+  ok(a);
+  const down = fresh(), club = user(down);
+  rowOf(down, club).deduction = 500;
+  skipSeason(down);
+  // as the old game left it: relegated, on the first day of the new season, with no league
+  for (const id of down.competitions.ENG2.seasonFixtures) delete down.fixtures[id];
+  delete down.competitions.ENG2;
+  down.fixtures = { ...down.fixtures };
+  const b = old(down);
+  assert.ok(b.competitions.ENG2.teams.includes(club.id));
+  ok(b);
 });

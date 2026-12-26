@@ -51,6 +51,8 @@ export function resolveClashes(state: GameState, cal: SeasonCalendar, clubIds: n
 // ─────────────────────────── leagues ───────────────────────────
 export function roundRobin(ids: number[], rng: RNG): [number, number][][] {
   const teams = rng.shuffle(ids);
+  const BYE = -1; // whoever meets it has the round off
+  if (teams.length % 2) teams.push(BYE);
   const n = teams.length;
   const rounds: [number, number][][] = [];
   const arr = teams.slice();
@@ -58,7 +60,7 @@ export function roundRobin(ids: number[], rng: RNG): [number, number][][] {
     const round: [number, number][] = [];
     for (let i = 0; i < n / 2; i++) {
       const a = arr[i], b = arr[n - 1 - i];
-      if (r % 2 === 0) round.push([a, b]); else round.push([b, a]);
+      if (a !== BYE && b !== BYE) round.push(r % 2 === 0 ? [a, b] : [b, a]);
     }
     rounds.push(round);
     arr.splice(1, 0, arr.pop()!);
@@ -70,12 +72,12 @@ export function roundRobin(ids: number[], rng: RNG): [number, number][][] {
 
 export function createLeague(state: GameState, cal: SeasonCalendar, id: string, name: string, short: string, nation: string, teamIds: number[], rng: RNG, prize: number, color: string, reputation: number): Competition {
   const comp: Competition = {
-    id, name, short, type: 'league', nation, teams: teamIds.slice(), standings: teamIds.map(emptyStanding), rounds: (teamIds.length - 1) * 2,
+    id, name, short, type: 'league', nation, teams: teamIds.slice(), standings: teamIds.map(emptyStanding), rounds: 0,
     relegation: 3, finished: false, seasonFixtures: [], prizeMoney: prize, reputation, color, winnerId: null, runnerUpId: null,
   };
   state.competitions[id] = comp;
   const rounds = roundRobin(teamIds, rng);
-  const slots = leagueDays(cal, id, nation, rounds.length);
+  const slots = leagueDays(cal, id, nation, comp.rounds = rounds.length);
   rounds.forEach((rd, i) => {
     const day = slots[i];
     for (const [h, a] of rd) newFixture(state, { compId: id, stage: i, stageName: `Matchday ${i + 1}`, homeId: h, awayId: a, day, leg: 0, tieId: null, neutral: false, knockout: false });

@@ -342,7 +342,8 @@ export interface Manager {
   name: string;
   clubId: number;
   reputation: number;
-  history: { season: string; clubId: number; clubName: string; leaguePos: number | null; honours: string[] }[];
+  history: { season: string; clubId: number; clubName: string; leaguePos: number | null; honours: string[]; sacked?: boolean }[];
+  since?: number; // day the current job began, if not the start of the career
   seasonsInCharge: number;
   unemployed: boolean;
 }
@@ -390,6 +391,7 @@ export interface GameState {
   lastSeasonTables: Record<string, number[]>; // compId -> ordered club ids
   lastCupResults: Record<string, { winner: number | null; finalist: number | null }>;
   freeAgents: number[];
+  jobOffers: { clubId: number; day: number }[]; // open to a manager out of work
   options: { autoSubs: boolean; matchSpeed: number; matchView?: 'text' | '2d' };
   seasonReview?: SeasonReview | null;
 }

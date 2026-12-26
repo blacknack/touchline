@@ -5,29 +5,21 @@ import { fmtMoney, age, formatDay, POS_ORDER, ordinal } from '../util';
 import { nationName, nationFlag } from '../../engine/data/nations';
 import { BidModal } from './Transfers';
 import { Player } from '../../engine/types';
-import { pickLineup } from '../../engine/tactics';
-import { addNews } from '../../engine/season';
+import { managedClubId } from '../../engine/squads';
 
 export function ClubScreen() {
   const state = useGame();
   const selectedClub = useStore((s) => s.selectedClub);
   const club = state.clubs[selectedClub ?? state.manager.clubId];
-  const mine = club.id === state.manager.clubId;
+  const mine = club.id === managedClubId(state);
   const players = useMemo(() => club.players.map((id) => state.players[id]).filter(Boolean).sort((a, b) => POS_ORDER.indexOf(a.pos) - POS_ORDER.indexOf(b.pos) || b.ovr - a.ovr), [club.players, state.day]);
   const [bidFor, setBidFor] = useState<Player | null>(null);
   const league = state.competitions[club.leagueId ?? ''];
   const pos = league?.standings ? league.standings.slice().sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga)).findIndex((s) => s.clubId === club.id) + 1 : 0;
   const recent = Object.values(state.fixtures).filter((f) => f.played && (f.homeId === club.id || f.awayId === club.id)).sort((a, b) => b.day - a.day).slice(0, 6);
   const comps = Object.values(state.competitions).filter((c) => c.teams.includes(club.id));
-  const takeOver = () => {
-    if (!confirm(`Take charge of ${club.name}?`)) return;
-    const old = state.clubs[state.manager.clubId];
-    old.managerName = '';
-    state.manager.clubId = club.id; state.manager.unemployed = false; club.managerName = state.manager.name; club.boardConfidence = 60;
-    club.lineup = pickLineup(club, state.players, club.leagueId ?? 'ALL');
-    addNews(state, { category: 'board', title: `Welcome to ${club.name}`, body: `You are the new head coach of ${club.name}. Expectation: ${club.expectation}.`, important: true });
-    useStore.setState({ selectedClub: club.id, selectedComp: club.leagueId, tick: Date.now(), screen: 'home' });
-  };
+  const employed = !!managedClubId(state);
+  const takeJob = useStore((s) => s.takeJob);
   return (
     <div className="col gap12">
       <div className="row gap16 wrap">
@@ -37,19 +29,19 @@ export function ClubScreen() {
           <div className="muted small">{club.nick ? `${club.nick} · ` : ''}{nationFlag(club.nation)} {nationName(club.nation)} · {league ? league.name : `Tier ${club.tier}`}{pos ? ` · ${ordinal(pos)}` : ''} · {club.stadium} ({club.capacity.toLocaleString()})</div>
           <div className="row gap12 small"><Stars v={club.reputation / 20} /><span className="muted">reputation {club.reputation}</span><span className="muted">manager: {club.managerName || 'AI'}</span></div>
         </div>
-        {!mine && state.manager.unemployed && ['ENG1', 'ESP1', 'GER1', 'ITA1', 'FRA1'].includes(club.leagueId ?? '') && <button className="btn primary" onClick={takeOver}>Take the job</button>}
-        {!mine && !state.manager.unemployed && <span className="small muted">Competitions: {comps.map((c) => c.short).join(', ')}</span>}
+        {state.jobOffers.some((o) => o.clubId === club.id) && <button className="btn primary" onClick={() => takeJob(club.id)}>Take the job</button>}
+        {!mine && employed && <span className="small muted">Competitions: {comps.map((c) => c.short).join(', ')}</span>}
       </div>
       <div className="grid grid-main">
         <Panel title="Squad" tight>
           <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
-              <thead><tr><th>#</th><th>Pos</th><th>Player</th><th className="num">Age</th><th className="c">OVR</th><th className="num hide-mobile">Value</th><th className="num hide-mobile">Apps</th><th className="num hide-mobile">Gls</th><th className="num hide-mobile">Contract</th>{!mine && <th></th>}</tr></thead>
+              <thead><tr><th>#</th><th>Pos</th><th>Player</th><th className="num">Age</th><th className="c">OVR</th><th className="num hide-mobile">Value</th><th className="num hide-mobile">Apps</th><th className="num hide-mobile">Gls</th><th className="num hide-mobile">Contract</th>{!mine && employed && <th></th>}</tr></thead>
               <tbody>{players.map((p) => (
                 <tr key={p.id} className="hover" onClick={() => useStore.getState().openPlayer(p.id)}>
                   <td className="num dim">{p.number}</td><td><PosTag pos={p.pos} /></td><td><PlayerLink p={p} />{p.injury ? ' 🩹' : ''}</td><td className="num">{age(state, p)}</td><td className="c"><Ovr v={p.ovr} /></td>
                   <td className="num hide-mobile">{fmtMoney(p.value)}</td><td className="num hide-mobile">{p.stats['ALL']?.apps ?? 0}</td><td className="num hide-mobile">{p.stats['ALL']?.goals ?? 0}</td><td className="num hide-mobile">{p.contractEnd}</td>
-                  {!mine && <td><button className="btn sm" onClick={(e) => { e.stopPropagation(); setBidFor(p); }}>Bid</button></td>}
+                  {!mine && employed && <td><button className="btn sm" onClick={(e) => { e.stopPropagation(); setBidFor(p); }}>Bid</button></td>}
                 </tr>))}</tbody>
             </table>
           </div>

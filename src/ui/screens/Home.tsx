@@ -5,6 +5,8 @@ import { formatDay, fmtMoney, ordinal } from '../util';
 import { sortStandings } from '../../engine/competitions';
 import { NewsItem } from '../../engine/types';
 import { SeasonReviewModal } from '../components/SeasonReview';
+import { JobOffers } from '../components/JobOffers';
+import { managedClubId } from '../../engine/squads';
 
 const CAT_COLORS: Record<string, string> = { match: '#8fd3ff', transfer: '#f5c518', injury: '#f0716b', board: '#c9a0ff', contract: '#5ee39a', competition: '#ffb86b', award: '#f5c518', general: '#c9d1d9', youth: '#5ee39a', finance: '#ffb86b', scouting: '#8fd3ff' };
 
@@ -19,14 +21,16 @@ export function Home() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const review = state.seasonReview;
   const club = state.clubs[state.manager.clubId];
+  const employed = !!managedClubId(state);
   const next = nextFixtureFor(state);
-  const league = state.competitions[club.leagueId ?? ''];
+  const league = employed ? state.competitions[club.leagueId ?? ''] : undefined;
   const table = league?.standings ? sortStandings(league.standings, state.clubs) : [];
   const myPos = table.findIndex((r) => r.clubId === club.id);
-  const last = state.lastMatchResult !== null ? state.fixtures[state.lastMatchResult] : null;
+  const last = employed && state.lastMatchResult !== null ? state.fixtures[state.lastMatchResult] : null;
   const news = state.news.filter((n) => filter === 'all' || !n.read).slice(0, 60);
-  const injured = club.players.map((id) => state.players[id]).filter((p) => p.injury);
-  const suspended = club.players.map((id) => state.players[id]).filter((p) => Object.values(p.suspension).some((v) => v > 0));
+  const squad = employed ? club.players.map((id) => state.players[id]) : [];
+  const injured = squad.filter((p) => p.injury);
+  const suspended = squad.filter((p) => Object.values(p.suspension).some((v) => v > 0));
   const tableSlice = (() => {
     if (myPos < 0) return table.slice(0, 6);
     const start = Math.max(0, Math.min(myPos - 2, table.length - 6));
@@ -36,7 +40,7 @@ export function Home() {
   return (
     <div className="grid grid-main">
       <div className="col gap12">
-        {state.manager.unemployed && <Panel title="Unemployed"><div>You were dismissed. Job offers: choose a new club from the Club screen.</div></Panel>}
+        {!employed && <JobOffers />}
         {review && (
           <div className="panel" style={{ borderColor: review.seen ? undefined : 'var(--accent)' }}>
             <div className="pb row between wrap">
@@ -95,7 +99,7 @@ export function Home() {
             </table>
           </Panel>
         )}
-        <Panel title="Club status">
+        {employed && <Panel title="Club status">
           <div className="kv">
             <span className="k">League position</span><span>{myPos >= 0 && (table[myPos]?.p ?? 0) > 0 ? ordinal(myPos + 1) : '–'} · expectation: <b>{club.expectation}</b></span>
             <span className="k">Board confidence</span><span style={{ color: club.boardConfidence < 35 ? 'var(--red)' : club.boardConfidence > 70 ? 'var(--green)' : undefined }}>{Math.round(club.boardConfidence)}%</span>
@@ -103,7 +107,7 @@ export function Home() {
             <span className="k">Transfer budget</span><span className="mono">{fmtMoney(club.transferBudget)}</span>
             <span className="k">Balance</span><span className="mono" style={{ color: club.balance < 0 ? 'var(--red)' : undefined }}>{fmtMoney(club.balance)}</span>
           </div>
-        </Panel>
+        </Panel>}
         {(injured.length > 0 || suspended.length > 0) && (
           <Panel title="Unavailable">
             {injured.map((p) => <div key={p.id} className="row between small"><PlayerLink p={p} /><span className="red">{p.injury!.type} · {p.injury!.daysLeft}d</span></div>)}
@@ -121,7 +125,7 @@ export function Home() {
               <div className="row gap4 mt16">
                 {open.fixtureId !== undefined && <button className="btn sm" onClick={() => { setOpen(null); openFixture(open.fixtureId!); }}>Match details</button>}
                 {open.playerId !== undefined && state.players[open.playerId] && <button className="btn sm" onClick={() => { setOpen(null); openPlayer(open.playerId!); }}>Player</button>}
-                {open.category === 'transfer' && <button className="btn sm" onClick={() => { setOpen(null); setScreen('transfers'); }}>Transfers</button>}
+                {employed && open.category === 'transfer' && <button className="btn sm" onClick={() => { setOpen(null); setScreen('transfers'); }}>Transfers</button>}
                 <button className="btn sm ghost" onClick={() => setOpen(null)}>Close</button>
               </div>
             </div>

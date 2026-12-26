@@ -4,6 +4,10 @@ import { ClubBadge } from './components/common';
 import { formatDay } from '../engine/attributes';
 import { fmtMoney } from './util';
 import { SaveModal } from './components/SaveModal';
+import { managedClubId } from '../engine/squads';
+
+/** Screens for running a club, closed to a manager without one */
+export const CLUB_SCREENS: Screen[] = ['squad', 'tactics', 'transfers', 'finances'];
 
 const NAV: { id: Screen; label: string; ic: string }[] = [
   { id: 'home', label: 'Home', ic: '🏠' },
@@ -28,6 +32,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const showToast = useStore((s) => s.showToast);
   const saveModal = useStore((s) => s.saveModal);
   const club = state.clubs[state.manager.clubId];
+  const employed = !!managedClubId(state);
+  const nav = employed ? NAV : NAV.filter((n) => !CLUB_SCREENS.includes(n.id));
   const unread = state.news.filter((n) => !n.read).length;
   const pendingOffers = state.offers.filter((o) => o.status === 'pending' && o.isUserSale).length + state.offers.filter((o) => o.status === 'accepted' && o.isUserBid).length;
   const next = nextFixtureFor(state);
@@ -44,12 +50,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div className="app">
       <aside className="sidebar">
         <div className="brand"><div className="t">Touchline Manager</div><div className="tiny dim">{state.seasonYear}/{String(state.seasonYear + 1).slice(2)}</div></div>
-        <div className="club clickable" onClick={() => setScreen('club')}>
-          <ClubBadge club={club} size="lg" />
-          <div className="col" style={{ gap: 0, minWidth: 0 }}><div className="bold ellipsis">{club.name}</div><div className="tiny muted ellipsis">{state.manager.name}</div></div>
-        </div>
+        {employed ? (
+          <div className="club clickable" onClick={() => setScreen('club')}>
+            <ClubBadge club={club} size="lg" />
+            <div className="col" style={{ gap: 0, minWidth: 0 }}><div className="bold ellipsis">{club.name}</div><div className="tiny muted ellipsis">{state.manager.name}</div></div>
+          </div>
+        ) : (
+          <div className="club"><div className="col" style={{ gap: 0, minWidth: 0 }}><div className="bold ellipsis">{state.manager.name}</div><div className="tiny muted">Between jobs</div></div></div>
+        )}
         <nav className="nav">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <button key={n.id} className={screen === n.id || (n.id === 'home' && screen === 'inbox') ? 'active' : ''} onClick={() => setScreen(n.id)}>
               <span className="ic">{n.ic}</span>{n.label}
               {n.id === 'home' && unread > 0 && <span className="badge">{unread}</span>}
@@ -58,7 +68,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div style={{ padding: 10, borderTop: '1px solid var(--line)' }} className="col">
-          <div className="row between small"><span className="muted">Budget</span><span className="mono">{fmtMoney(club.transferBudget)}</span></div>
+          {employed && <div className="row between small"><span className="muted">Budget</span><span className="mono">{fmtMoney(club.transferBudget)}</span></div>}
           <div className="row gap4">
             <button className="btn sm grow" onClick={() => { void save().then(() => showToast('Game saved')); }}>Save</button>
             <button className="btn sm" title="Save slots, load, export/import" onClick={() => useStore.setState({ saveModal: true })}>💾</button>
@@ -77,7 +87,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="content"><div className="content-inner">{children}</div></div>
         {saveModal && <SaveModal mode="save" onClose={() => useStore.setState({ saveModal: false })} />}
         <nav className="bottomnav">
-          {NAV.slice(0, 8).map((n) => (
+          {nav.slice(0, 8).map((n) => (
             <button key={n.id} className={screen === n.id ? 'active' : ''} onClick={() => setScreen(n.id)}><span className="ic">{n.ic}</span>{n.label}</button>
           ))}
           <button onClick={() => useStore.setState({ saveModal: true })}><span className="ic">💾</span>Save</button>

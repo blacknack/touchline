@@ -1,12 +1,12 @@
 import { Club, GameState, NewsItem, Pos } from './types';
 import { RNG, hashString } from './rng';
 import { buildCalendar, SeasonCalendar } from './calendar';
-import { createLeague, createCup, createEuroLeaguePhase, drawCupStage, CupStageDef, leagueOrder } from './competitions';
+import { createLeague, createCup, createEuroLeaguePhase, drawCupStage, CupStageDef, leagueOrder, resolveClashes } from './competitions';
 import { LAST_SEASON_ORDER, LAST_SEASON_CUPS, LAST_SEASON_EURO, LAST_SEASON_OTHER } from './data/season2026';
 import { NATIONS } from './data/nations';
 import { LEAGUE_IDS, LEAGUE_NATION, generatePlayer } from './world';
 import { bestFormation } from './tactics';
-import { joinClub } from './squads';
+import { joinClub, managedClubId } from './squads';
 import { generateAttributes, calcOverall, calcValue, calcWage, seasonLabel } from './attributes';
 
 export const LEAGUE_META: Record<string, { name: string; short: string; color: string; rep: number; prize: number }> = {
@@ -15,6 +15,14 @@ export const LEAGUE_META: Record<string, { name: string; short: string; color: s
   GER1: { name: 'Bundesliga', short: 'BL', color: '#D3010C', rep: 86, prize: 90e6 },
   ITA1: { name: 'Serie A', short: 'SA', color: '#024494', rep: 87, prize: 90e6 },
   FRA1: { name: 'Ligue 1', short: 'L1', color: '#091C3E', rep: 80, prize: 70e6 },
+};
+/** Second divisions. Only the one the manager's club is in gets played. */
+export const SECOND_TIER_META: typeof LEAGUE_META = {
+  ENG2: { name: 'Championship', short: 'CH', color: '#1B3A6B', rep: 62, prize: 10e6 },
+  ESP2: { name: 'Segunda División', short: 'LaLiga2', color: '#A85D05', rep: 55, prize: 6e6 },
+  GER2: { name: '2. Bundesliga', short: '2BL', color: '#8B0208', rep: 55, prize: 8e6 },
+  ITA2: { name: 'Serie B', short: 'SB', color: '#01713A', rep: 52, prize: 5e6 },
+  FRA2: { name: 'Ligue 2', short: 'L2', color: '#3B4A6B', rep: 50, prize: 4e6 },
 };
 export const CUP_META: Record<string, { name: string; short: string; nation: string; color: string; rep: number; prize: number }> = {
   ENG_FAC: { name: 'FA Cup', short: 'FAC', nation: 'ENG', color: '#B8202E', rep: 80, prize: 4e6 },
@@ -126,6 +134,19 @@ function makePots(state: GameState, teams: number[], nPots: number, holder: numb
 }
 
 // ───────────────────────── season creation ─────────────────────────
+/** Give a manager whose club is in a second division a league to play in. Cup ties already drawn keep their dates. */
+export function createSecondTier(state: GameState, rng: RNG) {
+  const { leagueId, nation } = state.clubs[state.manager.clubId];
+  const meta = SECOND_TIER_META[leagueId ?? ''];
+  if (!meta || state.competitions[leagueId!]) return;
+  const cal = buildCalendar(state.seasonYear);
+  const teams = Object.values(state.clubs).filter((c) => c.leagueId === leagueId);
+  createLeague(state, cal, leagueId!, meta.name, meta.short, nation, teams.map((c) => c.id), rng, meta.prize, meta.color, meta.rep);
+  teams.sort((a, b) => b.reputation - a.reputation).forEach((c, i) => { c.expectation = i < 5 ? 'promotion' : i < teams.length - 5 ? 'midtable' : 'survival'; });
+  const members = new Set(teams.map((c) => c.id));
+  for (const f of Object.values(state.fixtures)) if (f.compId !== leagueId && (members.has(f.homeId) || members.has(f.awayId))) resolveClashes(state, cal, [f.homeId, f.awayId], f.day);
+}
+
 export function startSeason(state: GameState) {
   const cal = buildCalendar(state.seasonYear);
   const rng = new RNG(hashString(`season-${state.seasonYear}-${state.seed}`));
@@ -142,6 +163,7 @@ export function startSeason(state: GameState) {
     const teams = Object.values(state.clubs).filter((c) => c.leagueId === lid).map((c) => c.id);
     createLeague(state, cal, lid, meta.name, meta.short, LEAGUE_NATION[lid], teams, rng, meta.prize, meta.color, meta.rep);
   }
+  createSecondTier(state, rng);
   const clubsIn = (nation: string, tiers: number[]) => Object.values(state.clubs).filter((c) => c.nation === nation && tiers.includes(c.tier)).map((c) => c.id);
   const lastCup = (id: string) => lastCupWinner(state, id);
   const ord = (lid: string) => lastOrder(state, lid);
@@ -246,9 +268,17 @@ export function startSeason(state: GameState) {
       c.expectation = c.reputation >= 90 ? 'title' : c.reputation >= 84 ? 'top4' : c.reputation >= 76 || rank <= 6 ? 'europe' : c.reputation >= 66 ? 'midtable' : 'survival';
     }
   }
-  for (const c of Object.values(state.clubs)) if (c.id !== state.manager.clubId) c.tactic.formation = bestFormation(c, state.players);
+  for (const c of Object.values(state.clubs)) if (c.id !== managedClubId(state)) c.tactic.formation = bestFormation(c, state.players);
   state.transferWindowOpen = true;
-  addNews(state, { category: 'general', title: `Welcome to the ${label} season`, body: `Fixtures are out. ${state.clubs[state.manager.clubId].name} begin the campaign in the ${state.competitions[state.clubs[state.manager.clubId].leagueId!]?.name ?? 'league'}${inEurope.has(state.manager.clubId) ? ` and will also compete in the ${euro.UCL.includes(state.manager.clubId) ? 'Champions League' : euro.UEL.includes(state.manager.clubId) ? 'Europa League' : 'Conference League'}` : ''}. The summer transfer window is open until ${'1 September'}.`, important: true });
+  addNews(state, { category: 'general', title: `Welcome to the ${label} season`, body: `Fixtures are out. ${welcome(state, euro)}The summer transfer window is open until 1 September.`, important: true });
+}
+
+function welcome(state: GameState, euro: EuroEntrants): string {
+  const id = managedClubId(state);
+  if (!id) return '';
+  const club = state.clubs[id];
+  const europe = euro.UCL.includes(id) ? 'Champions League' : euro.UEL.includes(id) ? 'Europa League' : euro.UECL.includes(id) ? 'Conference League' : '';
+  return `${club.name} begin the campaign in the ${state.competitions[club.leagueId!]?.name ?? 'league'}${europe ? ` and will also compete in the ${europe}` : ''}. `;
 }
 
 // ───────────────────────── season end ─────────────────────────
@@ -284,13 +314,22 @@ export function endSeason(state: GameState) {
     const order = tables[lid];
     const n = promoCount[nation];
     const relegated = order.slice(order.length - n);
-    const tier2 = Object.values(state.clubs).filter((c) => c.nation === nation && c.tier === 2).map((c) => ({ c, s: c.reputation + rng.float(0, 18) })).sort((a, b) => b.s - a.s);
-    const promoted = tier2.slice(0, n).map((x) => x.c);
+    // a second division that was played sends up its top clubs; otherwise it is down to reputation and luck
+    const second = state.competitions[`${nation}2`];
+    const tier2 = second ? leagueOrder(second, state.clubs).map((id) => state.clubs[id])
+      : Object.values(state.clubs).filter((c) => c.nation === nation && c.tier === 2).map((c) => ({ c, s: c.reputation + rng.float(0, 18) })).sort((a, b) => b.s - a.s).map((x) => x.c);
+    const promoted = tier2.slice(0, n);
     for (const id of relegated) { const c = state.clubs[id]; c.tier = 2; c.leagueId = `${nation}2`; c.reputation = Math.max(30, c.reputation - 6); }
-    for (const c of promoted) { c.tier = 1; c.leagueId = lid; c.reputation = Math.min(100, c.reputation + 6); boostPromotedSquad(state, c, rng); }
+    for (const c of promoted) {
+      c.tier = 1; c.leagueId = lid; c.reputation = Math.min(100, c.reputation + 6);
+      if (c.id !== managedClubId(state)) boostPromotedSquad(state, c, rng);
+      else { c.balance += 40e6; c.transferBudget += 25e6; } // the user gets the money and does the signing
+    }
     addNews(state, { category: 'competition', title: `${LEAGUE_META[lid].name}: promotion and relegation`, body: `Relegated: ${relegated.map((id) => state.clubs[id].name).join(', ')}. Promoted: ${promoted.map((c) => c.name).join(', ')}.` });
     // tier-2 clubs relegated to tier 3 and vice versa (keep pools stable): swap bottom tier2 by rep with top tier3
-    const t2 = Object.values(state.clubs).filter((c) => c.nation === nation && c.tier === 2 && !promoted.includes(c)).sort((a, b) => a.reputation - b.reputation);
+    // the user's club never drops below the second division, as nothing further down is played
+    const t2 = (second ? tier2.slice().reverse() : Object.values(state.clubs).filter((c) => c.nation === nation && c.tier === 2).sort((a, b) => a.reputation - b.reputation))
+      .filter((c) => !promoted.includes(c) && c.id !== managedClubId(state));
     const t3 = Object.values(state.clubs).filter((c) => c.nation === nation && c.tier === 3).sort((a, b) => b.reputation - a.reputation);
     for (let i = 0; i < Math.min(2, t2.length, t3.length); i++) { if (rng.chance(0.5)) { t2[i].tier = 3; t2[i].leagueId = `${nation}3`; t3[i].tier = 2; t3[i].leagueId = `${nation}2`; } }
   }
@@ -312,7 +351,7 @@ export function endSeason(state: GameState) {
 }
 
 export function expectationRank(exp: string): number {
-  return exp === 'title' ? 1 : exp === 'top4' ? 4 : exp === 'europe' ? 7 : exp === 'midtable' ? 12 : 17;
+  return exp === 'title' ? 1 : exp === 'promotion' ? 3 : exp === 'top4' ? 4 : exp === 'europe' ? 7 : exp === 'midtable' ? 12 : 17;
 }
 
 /** Promoted clubs strengthen for the top flight: existing generated players improve and a few new signings arrive. */

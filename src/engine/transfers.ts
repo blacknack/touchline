@@ -2,7 +2,7 @@ import { Club, GameState, Player, Pos, TransferOffer, ALL_POS } from './types';
 import { RNG, hashString, clamp } from './rng';
 import { calcWage, ageOn, seasonLabel } from './attributes';
 import { addNews } from './season';
-import { POS_NEED, canSpare, joinClub, leaveClub, makeFreeAgent } from './squads';
+import { POS_NEED, canSpare, joinClub, leaveClub, makeFreeAgent, managedClubId } from './squads';
 
 export const ageOf = (state: GameState, p: Player) => ageOn(p.born, p.bornDay, state.day);
 
@@ -66,7 +66,7 @@ export function makeOffer(state: GameState, playerId: number, toClubId: number, 
   const p = state.players[playerId];
   const o: TransferOffer = {
     id: state.nextId.offer++, playerId, fromClubId: p.clubId ?? -1, toClubId, fee, wage, years, status: 'pending', day: state.day,
-    isLoan: loan, isUserBid: toClubId === state.manager.clubId, isUserSale: p.clubId === state.manager.clubId,
+    isLoan: loan, isUserBid: toClubId === managedClubId(state), isUserSale: p.clubId === managedClubId(state),
   };
   if (o.isUserBid && p.clubId === null) { o.status = 'accepted'; o.response = `${p.name} is a free agent and will sign if you confirm.`; }
   state.offers.push(o);
@@ -133,8 +133,8 @@ export function completeTransfer(state: GameState, playerId: number, toClubId: n
   p.loanFrom = loan && from ? from.id : null;
   state.transfers.unshift({ day: state.day, season: seasonLabel(state.seasonYear), playerId, playerName: p.name, fromId: from?.id ?? null, toId: toClubId, fee, loan });
   if (state.transfers.length > 600) state.transfers.length = 600;
-  const notable = fee >= 25e6 || toClubId === state.manager.clubId || from?.id === state.manager.clubId;
-  if (notable) addNews(state, { category: 'transfer', title: `${p.name} ${loan ? 'joins' : 'signs for'} ${to.name}`, body: `${to.name} have ${loan ? 'taken' : 'signed'} ${p.name} ${from ? `from ${from.name}` : 'on a free transfer'}${loan ? ' on loan until the end of the season' : ` for ${fee ? '€' + (fee / 1e6).toFixed(1) + 'M' : 'free'}`}. ${loan ? '' : `Contract until ${state.seasonYear + years}.`}`, playerId, clubId: toClubId, important: toClubId === state.manager.clubId || from?.id === state.manager.clubId });
+  const notable = fee >= 25e6 || toClubId === managedClubId(state) || from?.id === managedClubId(state);
+  if (notable) addNews(state, { category: 'transfer', title: `${p.name} ${loan ? 'joins' : 'signs for'} ${to.name}`, body: `${to.name} have ${loan ? 'taken' : 'signed'} ${p.name} ${from ? `from ${from.name}` : 'on a free transfer'}${loan ? ' on loan until the end of the season' : ` for ${fee ? '€' + (fee / 1e6).toFixed(1) + 'M' : 'free'}`}. ${loan ? '' : `Contract until ${state.seasonYear + years}.`}`, playerId, clubId: toClubId, important: toClubId === managedClubId(state) || from?.id === managedClubId(state) });
 }
 
 /** Go through with an accepted bid of the user's, or with a sale he has agreed to. Returns why not, if it can't be done. */
@@ -152,7 +152,7 @@ export function settleOffer(state: GameState, offerId: number): string | null {
 
 export function releasePlayer(state: GameState, playerId: number) {
   const p = state.players[playerId];
-  if (p.clubId === null || p.loanFrom !== null) return; // a borrowed player isn't ours to release
+  if (p.clubId !== managedClubId(state) || p.loanFrom !== null) return; // only our own, and a borrowed player isn't
   const club = state.clubs[p.clubId];
   // compensation: remaining contract wages * 0.5
   const remainingWeeks = Math.max(0, (p.contractEnd - state.seasonYear) * 52 - 26);
@@ -172,6 +172,7 @@ export function contractDemand(state: GameState, p: Player): { wage: number; yea
 /** User offers a new contract. Returns accepted? */
 export function offerContract(state: GameState, playerId: number, wage: number, years: number): { ok: boolean; msg: string } {
   const p = state.players[playerId];
+  if (p.clubId !== managedClubId(state)) return { ok: false, msg: `${p.name} is not your player.` };
   if (p.loanFrom !== null) return { ok: false, msg: `${p.name} is under contract at ${state.clubs[p.loanFrom].name}.` };
   const d = contractDemand(state, p);
   const rng = new RNG(hashString(`${state.seed}-contract-${playerId}-${state.day}`));
@@ -209,7 +210,7 @@ function squadNeeds(state: GameState, club: Club, rng: RNG): { pos: Pos; urgency
 export function weeklyTransfers(state: GameState) {
   const rng = new RNG(hashString(`${state.seed}-market-${state.day}`));
   const windowOpen = state.transferWindowOpen;
-  const clubs = Object.values(state.clubs).filter((c) => c.id !== state.manager.clubId && c.tier === 1);
+  const clubs = Object.values(state.clubs).filter((c) => c.id !== managedClubId(state) && c.tier === 1);
   // AI listing: surplus players
   for (const c of clubs) {
     const squad = c.players.map((id) => state.players[id]).filter(Boolean);
@@ -248,7 +249,7 @@ export function weeklyTransfers(state: GameState) {
       if (fee > budget) continue;
       let score = p.ovr + (p.pot - p.ovr) * (age <= 23 ? 0.5 : 0.1) - fee / 8e6 + rng.float(0, 6);
       if (p.transferListed) score += 4;
-      if (p.clubId === state.manager.clubId) score -= 3;
+      if (p.clubId === managedClubId(state)) score -= 3;
       cands.push({ p, score, fee });
     }
     if (!cands.length) continue;
@@ -256,7 +257,7 @@ export function weeklyTransfers(state: GameState) {
     const pick = cands[rng.int(0, Math.min(2, cands.length - 1))];
     const p = pick.p;
     const wage = wageDemand(state, p, buyer);
-    if (p.clubId === state.manager.clubId) {
+    if (p.clubId === managedClubId(state)) {
       // offer to user
       if (state.offers.some((o) => o.playerId === p.id && o.status === 'pending')) continue;
       const fee = Math.round(pick.fee * rng.float(0.85, 1.1) / 100000) * 100000;
